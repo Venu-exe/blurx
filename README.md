@@ -1,5 +1,9 @@
 # BlurX — text and source-code restoration from images
 
+[![CI](https://github.com/Venu-exe/blurx/actions/workflows/ci.yml/badge.svg)](https://github.com/Venu-exe/blurx/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 BlurX is a local Python application that makes blurred, compressed, pixelated
 or otherwise damaged text readable, then extracts it with OCR while keeping the
 provenance of every piece of output explicit.
