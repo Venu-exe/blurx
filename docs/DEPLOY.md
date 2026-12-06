@@ -13,7 +13,6 @@ if you want a nicer name — and only if the business starts paying for it.
 4. Nothing else. No domain, no credit card on the free tiers, no paid API.
 
 ## Option A — Render (easiest, recommended first)
-
 `render.yaml` in this repository is a ready-made Blueprint.
 
 1. Push the code to GitHub (see below).
@@ -83,6 +82,44 @@ blurx.example.com {
 Caddy issues a free HTTPS certificate automatically — still no domain purchase
 required if you use a free subdomain, but a domain (~$10/yr) makes the URL
 look professional.
+
+## Option E — Google Cloud Run (the `gcloud` CLI is already installed here)
+
+If you have a Google Cloud project with billing enabled, Cloud Run gives you a
+public `https://blurx-xxxx-uc.a.run.app` URL and scales to zero when idle
+(you pay only for requests, and Google has a free tier).
+
+```bash
+gcloud auth login                      # the current login on this machine has expired
+gcloud projects list
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
+
+export PROJECT=$(gcloud projects list --format="value(projectId)" | head -1)
+export IMAGE=gcr.io/$PROJECT/blurx
+
+gcloud builds submit --tag $IMAGE .    # builds the Dockerfile for you
+gcloud run deploy blurx \
+  --image $IMAGE \
+  --region asia-south1 \
+  --port 8000 \
+  --allow-unauthenticated \
+  --min-instances 0 --max-instances 2 \
+  --cpu 1 --memory 1Gi \
+  --timeout 300 \
+  --set-env-vars "BLURX_WEB_ACCESS_KEY=your-long-random-key,BLURX_WEB_HOST=0.0.0.0,BLURX_DATA_DIR=/tmp/blurx,BLURX_LOG_LEVEL=INFO"
+
+gcloud run services describe blurx --region asia-south1 --format="value(status.url)"
+```
+
+Notes:
+
+- `--min-instances 1` keeps the service warm 24/7 (it then costs a little every
+  minute); `0` is free but the first request of an idle service waits.
+- Cloud Run's filesystem is ephemeral — job results disappear on restart.
+  Attach a volume (Filestore/GCS) if you want them to survive, and keep the
+  license secret in your own configuration.
+- `--allow-unauthenticated` makes the URL public; the
+  `BLURX_WEB_ACCESS_KEY` still protects the workbench itself.
 
 ## Configuration for a hosted instance
 
