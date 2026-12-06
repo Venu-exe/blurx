@@ -1,0 +1,35 @@
+{
+  "generated_by": "scripts/make_samples.py",
+  "samples": [
+    {
+      "name": "Clean code",
+      "file": "code-clean.png",
+      "label": "Clean code",
+      "description": "Crisp Python snippet; shows OCR plus geometric indentation."
+    },
+    {
+      "name": "Blurred code",
+      "file": "code-blurred.png",
+      "label": "Blurred code",
+      "description": "Gaussian blur; enhancement variants and fusion do the work."
+    },
+    {
+      "name": "Pixelated code",
+      "file": "code-pixelated.png",
+      "label": "Pixelated",
+      "description": "Low-resolution capture; expect low confidence and warnings."
+    },
+    {
+      "name": "Document",
+      "file": "document.png",
+      "label": "Document",
+      "description": "Proportional text; document mode keeps layout without fake indentation."
+    },
+    {
+      "name": "Opaque redaction",
+      "file": "redacted.png",
+      "label": "Redacted",
+      "description": "The covered token is physically absent; BlurX must not invent it."
+    }
+  ]
+}

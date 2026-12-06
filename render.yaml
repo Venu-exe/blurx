@@ -1,0 +1,32 @@
+# Render blueprint for BlurX.
+# Free tier gives a https://<name>.onrender.com URL — no domain purchase needed.
+#
+#   1. Push this repository to GitHub.
+#   2. In Render: New -> Blueprint -> select the repo -> Apply.
+#   3. Render builds the Dockerfile and gives you a public URL.
+#
+# The free tier sleeps after 15 minutes of inactivity (the first request after
+# a sleep takes ~1 minute). Switch to the "Starter" plan for an always-on
+# instance and a custom domain when you are ready to charge for access.
+services:
+  - type: web
+    name: blurx
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: BLURX_DATA_DIR
+        value: /data
+      - key: BLURX_WEB_HOST
+        value: 0.0.0.0
+      - key: BLURX_LOG_LEVEL
+        value: INFO
+      - key: BLURX_WEB_ACCESS_KEY
+        generateValue: true
+      - key: BLURX_WEB_RATE_LIMIT_PER_MINUTE
+        value: "20"
+    disk:
+      name: blurx-data
+      mountPath: /data
+      sizeGB: 1

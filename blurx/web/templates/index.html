@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="BlurX restores readable text and source code from blurred or damaged images with explicit OCR and AI provenance.">
+  <title>BlurX · image text &amp; code restoration</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-one"></span>
+    <span class="orb orb-two"></span>
+    <span class="grid"></span>
+  </div>
+
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="BlurX home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M3 16c3.4-5.5 7.7-8.2 13-8.2S25.6 10.5 29 16c-3.4 5.5-7.7 8.2-13 8.2S6.4 21.5 3 16Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="16" cy="16" r="4.1" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M9 9.5 7.5 8M16 5.5V3M23 9.5 24.5 8M23 22.5l1.5 1.5M16 26.5V29M9 22.5 7.5 24" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>BlurX</strong>
+        <small>text · code · provenance</small>
+      </span>
+    </a>
+    <div class="header-actions">
+      <span class="status-pill" id="engine-status">
+        <span class="status-dot" id="engine-dot"></span>
+        <span id="engine-label">checking engine…</span>
+      </span>
+      <a class="quiet-link" href="https://github.com/" target="_blank" rel="noopener" hidden>Docs</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> Local OCR restoration workbench</p>
+        <h1>Recover what the pixels<br><em>actually contain.</em></h1>
+        <p class="lede">
+          Enhance blurred or damaged screenshots, extract text and source code, and see
+          exactly which output came from OCR, which came from layout geometry, and which
+          is only an AI guess.
+        </p>
+        <div class="hero-tags" aria-label="Capabilities">
+          <span>OpenCV enhancement</span>
+          <span>Tesseract OCR</span>
+          <span>Multi-pass fusion</span>
+          <span>Code layout</span>
+          <span>Confidence aware</span>
+        </div>
+      </div>
+      <aside class="honesty-card">
+        <div class="honesty-head">
+          <span class="warning-mark" aria-hidden="true">!</span>
+          <h2>What BlurX won’t do</h2>
+        </div>
+        <ul>
+          <li>It will not invent characters that are not in the image.</li>
+          <li>It will not silently fill gaps or merge guesses into OCR text.</li>
+          <li>It will not recover text behind opaque redaction or cropping.</li>
+          <li>It will not call an AI prediction “recovered text”.</li>
+        </ul>
+        <p class="honesty-foot">Enhancement makes signal readable. It does not add information.</p>
+      </aside>
+    </section>
+
+    <section class="workbench" aria-labelledby="workbench-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow"><span></span> Workbench</p>
+          <h2 id="workbench-title">Analyze an image</h2>
+        </div>
+        <p class="section-note">All processing stays on this machine.</p>
+      </div>
+
+      <form id="analyze-form" novalidate>
+        <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Add images to analyze">
+          <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif" multiple hidden>
+          <div class="drop-visual" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <rect x="8" y="10" width="48" height="44" rx="8" stroke="currentColor" stroke-width="2"/>
+              <path d="m16 44 9-11 7 8 5-5 11 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="42" cy="24" r="4" stroke="currentColor" stroke-width="2"/>
+            </svg>
+          </div>
+          <p class="drop-title"><strong>Drop images here</strong> or <span class="text-link">browse files</span></p>
+          <p class="drop-hint">PNG, JPEG, WebP, BMP, TIFF, GIF · up to {{ max_upload_mb }} MB each</p>
+        </div>
+
+        <div class="queue" id="queue" hidden></div>
+
+        <div class="samples" id="samples" hidden>
+          <span class="samples-label">Try a sample</span>
+          <div class="sample-list" id="sample-list"></div>
+        </div>
+
+        <div class="controls">
+          <label class="field">
+            <span>Mode</span>
+            <select id="mode" name="mode">
+              <option value="auto" selected>Auto detect</option>
+              <option value="code">Source code</option>
+              <option value="document">Document</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>AI suggestions</span>
+            <select id="ai" name="ai_provider">
+              <option value="none" selected>Off — OCR only</option>
+              <option value="heuristic">Local heuristics</option>
+              <option value="ollama">Local LLM (Ollama)</option>
+            </select>
+          </label>
+          <label class="field field-lang">
+            <span>OCR languages</span>
+            <input id="languages" name="languages" type="text" placeholder="eng" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field field-key">
+            <span>Access key <small>(if required)</small></span>
+            <input id="access-key" type="password" placeholder="shared key" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field field-key">
+            <span>Pro license <small>(optional)</small></span>
+            <input id="license-key" type="text" placeholder="BLRX1…" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="control-actions">
+            <span class="tier-badge" id="tier-badge" hidden>free tier</span>
+            <button class="button primary" type="submit" id="analyze-btn" disabled>
+              <span class="button-spinner" aria-hidden="true"></span>
+              <span id="analyze-label">Analyze</span>
+            </button>
+            <button class="button ghost" type="button" id="clear-btn">Clear</button>
+          </div>
+        </div>
+
+        <div class="progress" id="progress" hidden aria-live="polite">
+          <div class="progress-meta">
+            <span id="progress-label">Preparing…</span>
+            <span id="progress-value">0%</span>
+          </div>
+          <div class="progress-track"><span class="progress-bar" id="progress-bar"></span></div>
+        </div>
+      </form>
+    </section>
+
+    <section class="results" id="results" aria-live="polite" aria-label="Analysis results"></section>
+
+    <section class="method" aria-labelledby="method-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow"><span></span> Method</p>
+          <h2 id="method-title">Three stages, kept separate</h2>
+        </div>
+        <p class="section-note">Provenance is part of the output, not a footnote.</p>
+      </div>
+      <div class="method-grid">
+        <article class="method-card">
+          <span class="method-index">01</span>
+          <h3>Enhance</h3>
+          <p>Deskew, denoise, local contrast, unsharp masking and optional Wiener or
+             Richardson–Lucy deconvolution create several OCR candidates.</p>
+          <span class="badge badge-image">image processing</span>
+        </article>
+        <article class="method-card">
+          <span class="method-index">02</span>
+          <h3>Extract</h3>
+          <p>Tesseract runs across variants and page-segmentation modes. Lines are fused
+             by confidence and agreement, then indentation is reconstructed geometrically.</p>
+          <span class="badge badge-ocr">OCR</span>
+        </article>
+        <article class="method-card">
+          <span class="method-index">03</span>
+          <h3>Suggest</h3>
+          <p>Optional local heuristics or a local Ollama model may propose replacements for
+             low-confidence tokens. Every response is validated and shown only as a guess.</p>
+          <span class="badge badge-ai">AI prediction</span>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>{{ disclaimer }}</p>
+    <p class="footer-meta">
+      BlurX v{{ version }} · local-only processing · no paid APIs required
+      {% if support_url %} · <a class="footer-link" href="{{ support_url }}" target="_blank" rel="noopener">support this project</a>{% endif %}
+      {% if billing_enabled %} · <a class="footer-link" href="#" id="get-pro-link">get Pro</a> · <a class="footer-link" href="#" id="claim-license-link">claim a license</a>{% endif %}
+    </p>
+  </footer>
+
+  <template id="result-template">
+    <article class="result-card">
+      <header class="result-head">
+        <div class="result-identity">
+          <span class="file-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M6 3h8l4 4v14H6V3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M14 3v5h5M9 13h6M9 17h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div>
+            <h2 class="js-filename"></h2>
+            <p class="js-filemeta"></p>
+          </div>
+        </div>
+        <div class="gauge js-gauge" role="img" aria-label="OCR confidence">
+          <span class="gauge-value js-confidence">0</span>
+          <span class="gauge-unit">% OCR</span>
+        </div>
+      </header>
+
+      <div class="banners js-banners"></div>
+
+      <div class="panels">
+        <figure class="panel image-panel">
+          <figcaption><span>Original</span><span class="badge badge-source">source pixels</span></figcaption>
+          <div class="image-frame">
+            <img class="js-original" alt="Original uploaded image" loading="lazy">
+          </div>
+          <p class="image-note js-original-note"></p>
+        </figure>
+
+        <figure class="panel image-panel">
+          <figcaption><span>Enhanced</span><span class="badge badge-image">image processing</span></figcaption>
+          <div class="image-frame">
+            <img class="js-enhanced" alt="Enhanced preview image" loading="lazy">
+          </div>
+          <p class="image-note js-enhanced-note"></p>
+        </figure>
+
+        <section class="panel text-panel">
+          <figcaption>
+            <span>Extracted</span>
+            <span class="badge badge-ocr js-ocr-badge">OCR</span>
+          </figcaption>
+          <div class="tabs" role="tablist" aria-label="Text output views">
+            <button class="tab is-active" type="button" role="tab" data-tab="ocr" aria-selected="true">Raw OCR</button>
+            <button class="tab" type="button" role="tab" data-tab="code" aria-selected="false">Code view</button>
+            <button class="tab" type="button" role="tab" data-tab="ai" aria-selected="false">AI guesses <span class="tab-count js-ai-count"></span></button>
+          </div>
+
+          <div class="tab-body js-tab-ocr" role="tabpanel">
+            <div class="code-meta js-ocr-meta"></div>
+            <div class="text-scroll"><pre class="text-output js-ocr-text"></pre></div>
+          </div>
+
+          <div class="tab-body js-tab-code" role="tabpanel" hidden>
+            <div class="code-meta js-code-meta"></div>
+            <div class="text-scroll"><pre class="text-output js-code-text"></pre></div>
+            <div class="code-details js-code-details"></div>
+          </div>
+
+          <div class="tab-body js-tab-ai" role="tabpanel" hidden>
+            <div class="ai-notice">
+              <strong>These are guesses, not recovered text.</strong>
+              Contextual predictions are never merged into the OCR output and must be
+              verified independently.
+            </div>
+            <div class="ai-message js-ai-message"></div>
+            <div class="suggestion-list js-suggestions"></div>
+          </div>
+
+          <div class="text-actions">
+            <button class="button mini" type="button" data-action="copy">Copy view</button>
+            <a class="button mini" data-download="text" href="#">TXT</a>
+            <a class="button mini" data-download="code" href="#">Code</a>
+            <a class="button mini" data-download="markdown" href="#">Report</a>
+            <a class="button mini" data-download="json" href="#">JSON</a>
+            <a class="button mini js-suggestions-download" data-download="suggestions" href="#" hidden>Guesses</a>
+          </div>
+        </section>
+      </div>
+
+      <footer class="result-foot">
+        <div class="meta-chips js-chips"></div>
+        <details class="pass-details">
+          <summary>OCR passes, provenance &amp; limitations</summary>
+          <div class="pass-content">
+            <div class="pass-table-wrap">
+              <table class="pass-table">
+                <thead>
+                  <tr><th>Variant</th><th>PSM</th><th>Conf.</th><th>Words</th><th>Time</th><th>Error</th></tr>
+                </thead>
+                <tbody class="js-passes"></tbody>
+              </table>
+            </div>
+            <div class="provenance">
+              <h4>Provenance</h4>
+              <ul class="js-provenance"></ul>
+            </div>
+            <div class="limitations">
+              <h4>Limitations</h4>
+              <ul class="js-limitations"></ul>
+            </div>
+          </div>
+        </details>
+      </footer>
+    </article>
+  </template>
+
+  <template id="error-template">
+    <article class="result-card result-error">
+      <header class="result-head">
+        <div class="result-identity">
+          <span class="file-glyph error-glyph" aria-hidden="true">!</span>
+          <div>
+            <h2 class="js-filename"></h2>
+            <p class="js-filemeta">Analysis failed</p>
+          </div>
+        </div>
+      </header>
+      <div class="banners">
+        <div class="banner banner-critical">
+          <strong class="js-error-code"></strong>
+          <span class="js-error-message"></span>
+          <span class="js-error-hint"></span>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+# BlurX example configuration.
+#
+# Copy this file to `blurx.toml` (next to the project) or to
+# `~/.config/blurx/config.toml`, then edit what you need.
+# Environment variables of the form BLURX_<SECTION>_<FIELD> override this file.
+#
+# Every value here is validated at startup; invalid or unknown keys fail with
+# an actionable error message rather than being silently ignored.
+
+log_level = "INFO"
+# data_dir = "/home/you/.local/share/blurx"
+
+[preprocessing]
+upscale_factor = 2.0       # 1.0 – 6.0; native resolution is always OCR'd too
+max_dimension = 3200       # longest edge after upscaling
+denoise = true
+denoise_strength = 7       # 1 – 40
+clahe = true
+clahe_clip = 2.2
+clahe_grid = 8
+unsharp_amount = 1.1
+unsharp_radius = 1.2
+deblur = "unsharp"         # unsharp | wiener | richardson_lucy | none
+wiener_kernel = 9
+wiener_angle = 0.0
+wiener_snr = 0.008
+rl_iterations = 10
+deskew = true
+adaptive_block = 31        # odd number >= 3
+adaptive_c = 11
+max_variants = 7           # 3 – 12 enhanced variants passed to OCR
+
+[ocr]
+languages = ["eng"]        # any installed Tesseract language, e.g. ["eng", "deu"]
+psm_modes = [6, 3]         # page segmentation modes to try
+oem = 3
+timeout_seconds = 45.0
+low_confidence = 60.0      # below this, tokens are marked uncertain
+keep_empty_passes = false
+tesseract_cmd = ""         # leave empty to use `tesseract` from PATH
+
+[fusion]
+min_similarity = 0.72
+confidence_margin = 1.5
+agreement_similarity = 0.90
+
+[code]
+enabled = true
+indent_width = 4
+indent_unit = "spaces"     # spaces | tabs
+max_indent = 60
+normalize_unicode_punctuation = true
+detect_language = true
+
+[ai]
+# none: only OCR output. heuristic: offline keyword suggestions.
+# ollama: ask a locally running Ollama model (offline, never auto-applied).
+provider = "none"
+uncertainty_threshold = 60.0
+max_suggestions = 25
+ollama_url = "http://127.0.0.1:11434"
+ollama_model = "qwen2.5-coder:7b"
+ollama_timeout = 90.0
+max_context_lines = 6
+
+[web]
+host = "127.0.0.1"
+port = 8000
+max_upload_mb = 25
+max_files = 12
+max_pixels = 40000000
+job_ttl_hours = 24
+debug = false
+# secret_key = "set-a-fixed-value-if-you-need-stable-sessions"
+
+# Hosted-instance controls -------------------------------------------------
+# access_key = "shared-secret-required-to-use-the-public-instance"
+# rate_limit_per_minute = 20
+# max_request_mb = 256
+# pro_max_upload_mb = 60
+# pro_max_files = 40
+
+[billing]
+# Monetisation is optional; without a Stripe key nothing is charged and the
+# Pro tier is only reachable through manually minted licenses.
+enabled = false
+stripe_secret_key = ""
+stripe_webhook_secret = ""
+currency = "usd"
+pro_amount_cents = 900
+pro_days = 365
+# license_secret = "fixed-signing-secret-for-licenses"
+support_url = "https://github.com/sponsors/Venu-exe"
+license_issuer = "BlurX"

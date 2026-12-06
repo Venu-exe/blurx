@@ -1,0 +1,262 @@
+# BlurX — text and source-code restoration from images
+
+BlurX is a local Python application that makes blurred, compressed, pixelated
+or otherwise damaged text readable, then extracts it with OCR while keeping the
+provenance of every piece of output explicit.
+
+It is built around one rule: **recovering text means reading information that
+is still present in the pixels.** BlurX enhances visibility, fuses several OCR
+passes, and reconstructs code layout from geometry. It never fills gaps with
+invented characters, and it never presents an AI guess as extracted text.
+
+## What it does
+
+- **Image enhancement (OpenCV):** deskew, grayscale, upscaling, denoising,
+  CLAHE contrast, unsharp masking, adaptive/Otsu thresholding, Wiener and
+  Richardson–Lucy deconvolution. Every variant is deterministic and described
+  in the report.
+- **Multi-pass OCR (Tesseract):** several enhanced variants and page
+  segmentation modes are read independently, then fused line by line with
+  confidence and cross-variant agreement.
+- **Code-aware output:** language detection from content and filename,
+  geometric indentation recovery, conservative Unicode punctuation
+  normalisation with a change log, bracket-balance sanity checks, and
+  low-confidence token spans.
+- **Optional local suggestions:** a fully offline heuristic provider or a
+  locally hosted Ollama model can propose replacements for uncertain tokens.
+  Suggestions are structurally validated, shown separately, tagged
+  `ai_prediction`, and are **never applied automatically**.
+- **Provenance and confidence:** raw OCR text, the derived code view and AI
+  guesses live in separate fields with different `source` values.
+- **Batch processing:** CLI directories, recursive scans, parallel workers, and
+  multi-file web uploads.
+- **Local web UI:** original/enhanced panels, OCR/code/AI tabs, confidence
+  gauge, warnings, OCR pass table, downloads (TXT, code, Markdown, JSON).
+- **No paid APIs or network calls** are required. Ollama is optional and only
+  used when explicitly selected.
+
+## Honest limits
+
+- Text behind opaque redaction, cropping or destructive pixelation is gone.
+  BlurX detects likely redaction bars and warns; it does not reconstruct them.
+- Tesseract confidence is a relative score, not a calibrated probability.
+- Very low-resolution glyphs are inherently ambiguous. BlurX reports low
+  confidence rather than guessing.
+- Indentation is estimated from word positions and can be off by a space.
+- Deskew corrects small in-plane rotations only. Strong perspective, page
+  curvature or 3-D warping is not unwarped and will hurt accuracy.
+- AI suggestions are predictions. They require independent verification.
+
+## Requirements
+
+- Python 3.11+
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) with language data
+  (for example `eng`)
+- Linux, macOS or Windows; the project is developed and tested on Linux
+
+Install Tesseract:
+
+```bash
+# Arch Linux
+sudo pacman -S tesseract tesseract-data-eng
+
+# Debian / Ubuntu
+sudo apt install tesseract-ocr tesseract-ocr-eng
+```
+
+## Install
+
+```bash
+cd blurx
+python -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
+
+Or, with an existing environment:
+
+```bash
+.venv/bin/pip install -r requirements.txt
+```
+
+## Quick start
+
+```bash
+# Check the local stack (Tesseract, languages, OpenCV, writable data dir)
+.venv/bin/blurx doctor
+
+# Analyse one image and write artifacts
+.venv/bin/blurx analyze screenshot.png --out blurx-output
+
+# Analyse a directory recursively, with local keyword suggestions
+.venv/bin/blurx analyze ./shots --recursive --ai heuristic --workers 4
+
+# Machine-readable output (no artifacts)
+.venv/bin/blurx analyze screenshot.png --json --no-artifacts
+
+# Start the local web workbench
+.venv/bin/blurx serve --open
+
+# Mint a Pro license for a customer (manual sales)
+.venv/bin/blurx license create --email customer@example.com --days 30
+```
+
+`python -m blurx ...` works as an alternative to the console script.
+
+Each analysis writes, in the output directory:
+
+| File | Contents |
+| --- | --- |
+| `<name>.original.png` | EXIF-normalised source pixels |
+| `<name>.enhanced.png` | Readable preview (image processing only) |
+| `<name>.ocr.txt` | Fused OCR text, unmodified |
+| `<name>.code.<ext>` | Code view: OCR + geometry + logged normalisation |
+| `<name>.report.md` | Human-readable report with provenance and evidence map |
+| `<name>.report.json` | Full structured result for automation |
+| `<name>.suggestions.md` | Present only when guesses were produced |
+
+## Web interface
+
+```bash
+.venv/bin/blurx serve            # http://127.0.0.1:8000
+.venv/bin/blurx serve --port 9000 --open
+```
+
+The server is designed for local use and has **no authentication**. It binds to
+`127.0.0.1` by default; if you bind it elsewhere, put it behind your own access
+control. Jobs are stored under the data directory and deleted after
+`web.job_ttl_hours` (default 24 hours). Upload size, file count and pixel count
+are bounded by configuration.
+
+API summary:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Workbench UI |
+| `GET` | `/healthz` | Engine and storage health |
+| `GET` | `/api/config` | Safe configuration subset and provider status |
+| `POST` | `/api/analyze` | Multipart upload (`file` or `files`), returns per-file items |
+| `GET` | `/api/jobs/<id>` | Stored report |
+| `DELETE` | `/api/jobs/<id>` | Delete a job |
+| `GET` | `/api/jobs/<id>/download/<kind>` | `text`, `code`, `json`, `markdown`, `suggestions` |
+| `GET` | `/media/<id>/original.png` | Source image |
+| `GET` | `/media/<id>/enhanced.png` | Enhanced preview |
+
+## Running it online 24/7
+
+No domain required — every host below gives you a free subdomain on day one.
+
+```bash
+# Render (recommended): push to GitHub, then New → Blueprint → pick this repo
+# Fly.io
+fly launch --no-deploy --copy-config
+fly volumes create blurx_data --size 1
+fly secrets set BLURX_WEB_ACCESS_KEY="a-long-random-string"
+fly deploy
+
+# Any Docker host
+docker build -t blurx .
+docker run -d -p 8000:8000 -v blurx-data:/data \
+  -e BLURX_WEB_ACCESS_KEY="a-long-random-string" -e BLURX_WEB_HOST=0.0.0.0 blurx
+```
+
+The repository ships `Dockerfile`, `render.yaml`, `fly.toml`, `Procfile` and a
+production WSGI entry point (`blurx.web.wsgi:app` behind gunicorn). Set
+`BLURX_WEB_ACCESS_KEY` to keep a public URL private, and `PORT` /
+`BLURX_DATA_DIR` to match your host. Full walkthrough: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+## Making money from it
+
+BlurX has two built-in tiers: a free tier and a **Pro license** that raises
+upload limits and the rate limit. Licenses are signed tokens — no database, no
+subscription service.
+
+```bash
+# Sell manually (UPI/bank transfer + a payment link): mint a key by hand
+.venv/bin/blurx license create --email customer@example.com --days 30
+.venv/bin/blurx license verify BLRX1....
+```
+
+Set `BLURX_BILLING_ENABLED=true` plus Stripe keys to accept self-serve
+Checkout payments instead. Full plan, pricing and cost table:
+[`docs/MONEY.md`](docs/MONEY.md).
+
+## Configuration
+
+Configuration is resolved in this order (later wins):
+
+1. Dataclass defaults
+2. Optional TOML file: `--config`, `BLURX_CONFIG`, `./blurx.toml`,
+   `./config/blurx.toml`, or `~/.config/blurx/config.toml`
+3. Environment variables such as `BLURX_OCR_LANGUAGES`, `BLURX_AI_PROVIDER`,
+   `BLURX_WEB_PORT`, `BLURX_PREPROCESSING_MAX_VARIANTS`
+
+Copy the example to get started:
+
+```bash
+cp blurx.example.toml blurx.toml
+```
+
+Every value is validated at startup. Unknown options fail with an actionable
+message instead of being ignored. The full resolved settings used for a run are
+embedded in its JSON report.
+
+## How the pipeline keeps provenance separate
+
+```
+bytes ──► validation ──► enhancement variants ──► multi-pass OCR
+                                                     │
+                                                     ▼
+                                            line fusion (confidence + agreement)
+                                                     │
+                          ┌──────────────────────────┼──────────────────────────┐
+                          ▼                          ▼                          ▼
+                   raw OCR text                 code view                  AI suggestions
+                 source: "ocr"          source: "ocr+layout_geometry"   source: "ai_prediction"
+```
+
+- `ocr.text` is exactly what OCR produced (fused across passes).
+- `code.text` adds geometric indentation and logged punctuation normalisation.
+- `suggestions.suggestions[*]` are guesses with `applied: false`.
+- `provenance` and `limitations` explain each stage in every report.
+
+## Development
+
+```bash
+.venv/bin/python -m pytest            # full unit + integration suite
+.venv/bin/python -m pytest -q tests/test_pipeline.py
+.venv/bin/python scripts/make_samples.py
+.venv/bin/python scripts/demo.py --ai heuristic --out demo-output
+```
+
+`scripts/demo.py` analyses the bundled samples with the same pipeline as the
+CLI and web app, prints confidence/language/warnings, and can write artifacts.
+
+Tests use synthetic images rendered with a real monospace font, so they cover
+clean text, blur, noise, pixelation, documents, opaque redaction, the web API,
+the CLI, configuration precedence, report rendering and the suggestion
+validators.
+
+Project layout:
+
+```
+blurx/
+  blurx/
+    config.py            validated TOML/env settings
+    io_utils.py          hardened image loading and safe names
+    preprocessing.py     deterministic OpenCV variants
+    fusion.py            confidence-aware line fusion
+    ocr/                 Tesseract adapter and OCR data model
+    code_analysis.py     language detection, layout, normalisation
+    reconstruction/      disabled/heuristic/Ollama providers + validators
+    redaction.py         opaque-region warning heuristic
+    pipeline.py          orchestration and the result schema
+    reporting.py         JSON/Markdown/artifact export
+    cli.py               analyze, batch, serve, doctor, version
+    web/                 Flask API, templates, static assets, samples
+  tests/                 unit and integration tests
+  scripts/               sample generator
+```
+
+## License
+
+MIT.

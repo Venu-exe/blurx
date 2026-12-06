@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# BlurX runtime data and generated artifacts
+.blurx-data/
+data/
+blurx-output/
+demo-output/
+*.log
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

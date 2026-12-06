@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>BlurX · error</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-one"></span>
+    <span class="orb orb-two"></span>
+    <span class="grid"></span>
+  </div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="BlurX home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M3 16c3.4-5.5 7.7-8.2 13-8.2S25.6 10.5 29 16c-3.4 5.5-7.7 8.2-13 8.2S6.4 21.5 3 16Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="16" cy="16" r="4.1" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+      </span>
+      <span class="brand-text"><strong>BlurX</strong><small>text · code · provenance</small></span>
+    </a>
+  </header>
+  <main class="error-page">
+    <p class="eyebrow"><span></span> Request failed</p>
+    <h1>{{ error.message if error else "Not found" }}</h1>
+    {% if error and error.hint %}<p class="lede">{{ error.hint }}</p>{% endif %}
+    {% if error and error.code %}<p class="mono-chip">{{ error.code }}</p>{% endif %}
+    {% if request_id %}<p class="section-note">Request id: {{ request_id }}</p>{% endif %}
+    <a class="button primary" href="/">Back to BlurX</a>
+  </main>
+  <footer class="site-footer">
+    <p class="footer-meta">BlurX v{{ version }} · local-only</p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Runtime dependencies (OpenCV is headless so the CLI/server needs no display)
+numpy>=1.26
+opencv-python-headless>=4.8
+pillow>=10.0
+pytesseract>=0.3.10
+flask>=3.0
+
+# Test dependencies
+pytest>=8.0

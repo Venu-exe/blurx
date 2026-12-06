@@ -1,0 +1,124 @@
+# Running BlurX online 24/7 (without buying a domain)
+
+You do **not** need a domain to run BlurX. Every host below gives you a free
+subdomain (`https://blurx-xxxx.onrender.com`, `https://blurx.fly.dev`,
+`https://yourname-blurx.hf.space`) on day one. Add a custom domain later only
+if you want a nicer name — and only if the business starts paying for it.
+
+## What you need
+
+1. A GitHub account (you already have one).
+2. A free hosting account (Render, Fly.io, Hugging Face Spaces, or any VPS).
+3. This repository pushed to GitHub.
+4. Nothing else. No domain, no credit card on the free tiers, no paid API.
+
+## Option A — Render (easiest, recommended first)
+
+`render.yaml` in this repository is a ready-made Blueprint.
+
+1. Push the code to GitHub (see below).
+2. Sign in at <https://render.com> with GitHub.
+3. **New → Blueprint → select your `blurx` repository → Apply.**
+4. Render builds the `Dockerfile` (Tesseract + OpenCV + app) and gives you
+   `https://blurx-xxxx.onrender.com`.
+5. Open **Environment** on the service and set:
+   - `BLURX_WEB_ACCESS_KEY` – a long random string. The workbench stays
+     private: users must paste this key in the UI. Use the same value in the
+     "Access key" field of the app.
+   - `BLURX_WEB_RATE_LIMIT_PER_MINUTE` – e.g. `20`.
+   - `BLURX_DATA_DIR=/data` (already set by the blueprint; add a disk so jobs
+     survive restarts).
+6. Deploy. Check `https://your-url/healthz` – it must return `"status":"ok"`.
+
+**Free vs paid:** the free plan sleeps after 15 minutes idle and wakes on the
+next request (that first request can take ~1 minute). When real customers start
+using it, move the service to the **Starter** plan (~$7/month) to keep it
+always-on. That $7 is the price of "24/7" — charge your users more than that.
+
+## Option B — Fly.io
+
+```bash
+curl -L https://fly.io/install.sh | sh
+fly auth login
+fly launch --no-deploy --copy-config
+fly volumes create blurx_data --size 1
+fly secrets set BLURX_WEB_ACCESS_KEY="your-long-random-key"
+fly deploy
+```
+
+You get `https://blurx.fly.dev`. Fly's free allowances change often — check the
+current pricing before relying on it.
+
+## Option C — Hugging Face Spaces (free CPU, good for demos)
+
+1. Create a Space: **Docker → Blank**.
+2. Copy this repository's `Dockerfile`, `blurx/`, `pyproject.toml`, `README.md`
+   and `LICENSE` into the Space.
+3. Set the Space variables: `BLURX_DATA_DIR=/data`, `BLURX_WEB_ACCESS_KEY=...`,
+   `PORT=7860`.
+4. The Space is served at `https://<user>-<space>.hf.space`.
+
+## Option D — Any VPS (cheapest at scale)
+
+```bash
+# Ubuntu 24.04, as root
+apt-get update && apt-get install -y docker.io
+git clone https://github.com/Venu-exe/blurx.git && cd blurx
+docker build -t blurx .
+docker run -d --restart unless-stopped --name blurx \
+  -p 8000:8000 -v blurx-data:/data \
+  -e BLURX_WEB_ACCESS_KEY="your-long-random-key" \
+  -e BLURX_WEB_HOST=0.0.0.0 \
+  blurx
+```
+
+Put Caddy or nginx in front for TLS:
+
+```
+blurx.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Caddy issues a free HTTPS certificate automatically — still no domain purchase
+required if you use a free subdomain, but a domain (~$10/yr) makes the URL
+look professional.
+
+## Configuration for a hosted instance
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | HTTP port. Read automatically (Render/Fly/Heroku/Cloud Run). |
+| `BLURX_DATA_DIR` | Where jobs, licenses and reports are stored (use a disk). |
+| `BLURX_WEB_HOST` | `0.0.0.0` inside a container. |
+| `BLURX_WEB_ACCESS_KEY` | Shared secret required to use the instance. |
+| `BLURX_WEB_RATE_LIMIT_PER_MINUTE` | Per-IP analysis limit (`0` disables). |
+| `BLURX_WEB_MAX_FILES` / `BLURX_WEB_MAX_UPLOAD_MB` | Free-tier limits. |
+| `BLURX_WEB_PRO_MAX_FILES` / `BLURX_WEB_PRO_MAX_UPLOAD_MB` | Limits for Pro licenses. |
+| `BLURX_BILLING_ENABLED` | `true` to enable Stripe Checkout. |
+| `BLURX_BILLING_STRIPE_SECRET_KEY` | Stripe secret key (never commit it). |
+| `BLURX_BILLING_STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret. |
+| `BLURX_BILLING_PRO_AMOUNT_CENTS` | Price in the smallest currency unit. |
+| `BLURX_BILLING_CURRENCY` | `usd`, `inr`, … |
+| `BLURX_BILLING_SUPPORT_URL` | Where the "support this project" link points. |
+| `BLURX_LOG_LEVEL` | `INFO` in production. |
+
+## Keeping it healthy
+
+- `GET /healthz` returns engine status, data-dir writability and the Tesseract
+  version — point your host's health check at it.
+- Job results expire after `BLURX_WEB_JOB_TTL_HOURS` (default 24) and are
+  cleaned automatically.
+- The license signing secret lives in `<data dir>/license.secret`; back up the
+  data directory (or licenses stop validating after a wipe).
+- Logs are structured; send them wherever you like
+  (`BLURX_LOG_FILE=/data/blurx.log`).
+
+## Upgrades
+
+```bash
+git pull
+docker compose up -d --build   # or: fly deploy / Render redeploy
+```
+
+Render and Fly both redeploy automatically when the GitHub branch changes.

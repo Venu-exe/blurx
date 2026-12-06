@@ -1,0 +1,48 @@
+# Fly.io configuration for BlurX.
+# Free allowances change often — check https://fly.io/docs/pricing before use.
+#
+#   fly launch --no-deploy --copy-config
+#   fly volumes create blurx_data --size 1
+#   fly deploy
+#
+# Fly gives you https://<app>.fly.dev — no domain purchase required.
+app = "blurx"
+primary_region = "mad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  BLURX_DATA_DIR = "/data"
+  BLURX_WEB_HOST = "0.0.0.0"
+  BLURX_LOG_LEVEL = "INFO"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 10
+    hard_limit = 20
+
+[[mounts]]
+  source = "blurx_data"
+  destination = "/data"
+
+[checks]
+  [checks.health]
+    type = "http"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "45s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

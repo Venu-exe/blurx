@@ -1,0 +1,349 @@
+"""Optional monetisation: Pro licenses and Stripe Checkout.
+
+BlurX is fully usable without this module. When a Stripe secret key is
+configured the web app can sell a "Pro" license through Stripe Checkout;
+licenses are self-contained signed tokens, so no database, no paid service and
+no domain are required.
+
+Two sales paths are supported:
+
+1. **Self-serve** — Stripe Checkout (needs a Stripe account).
+2. **Manual** — mint a key with ``blurx license create`` and deliver it
+   yourself (for example after a bank transfer or UPI payment).
+
+Licenses are HMAC-signed with a secret that is generated once and stored in the
+data directory, so keys survive restarts.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .config import AppSettings, BillingSettings
+from .errors import ProviderError, RequestValidationError
+
+_LICENSE_PREFIX = "BLRX1"
+_STRIPE_API = "https://api.stripe.com/v1"
+_WEBHOOK_TOLERANCE_SECONDS = 300
+
+
+def _b64encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64decode(raw: str) -> bytes:
+    padding = "=" * (-len(raw) % 4)
+    return base64.urlsafe_b64decode(raw + padding)
+
+
+def resolve_license_secret(settings: AppSettings) -> str:
+    """Return a stable signing secret, generating and persisting one if needed."""
+    configured = settings.billing.license_secret.strip()
+    if configured:
+        return configured
+    secret_file = settings.resolve_data_dir() / "license.secret"
+    try:
+        if secret_file.is_file():
+            existing = secret_file.read_text(encoding="utf-8").strip()
+            if existing:
+                return existing
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        generated = secrets.token_hex(32)
+        secret_file.write_text(generated, encoding="utf-8")
+        os.chmod(secret_file, 0o600)
+        return generated
+    except OSError:
+        # Read-only data directory: fall back to an ephemeral secret. Licenses
+        # then stop validating after a restart, which is safer than failing open.
+        return secrets.token_hex(32)
+
+
+@dataclass(frozen=True)
+class License:
+    """A verified license."""
+
+    key: str
+    email: str
+    plan: str
+    issued_at: int
+    expires_at: int
+    pro: bool
+
+    @property
+    def days_left(self) -> int:
+        remaining = (self.expires_at - time.time()) / 86400
+        return max(0, int(remaining + 0.999))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "plan": self.plan,
+            "email": self.email,
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+            "days_left": self.days_left,
+            "pro": self.pro,
+        }
+
+
+def mint_license(
+    settings: AppSettings,
+    *,
+    email: str,
+    days: int | None = None,
+    plan: str = "pro",
+) -> str:
+    """Create a signed license key."""
+    email = (email or "").strip()
+    if "@" not in email or len(email) < 5:
+        raise RequestValidationError("A valid email address is required for a license.")
+    lifetime = int(days if days is not None else settings.billing.pro_days)
+    if lifetime < 1 or lifetime > 3650:
+        raise RequestValidationError("License duration must be between 1 and 3650 days.")
+    now = int(time.time())
+    payload = {
+        "email": email,
+        "plan": plan,
+        "issued": now,
+        "expires": now + lifetime * 86400,
+        "nonce": secrets.token_hex(4),
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    encoded = _b64encode(raw)
+    signature = _sign(encoded, resolve_license_secret(settings))
+    return f"{_LICENSE_PREFIX}.{encoded}.{signature}"
+
+
+def _sign(payload: str, secret: str) -> str:
+    digest = hmac.new(secret.encode("utf-8"), payload.encode("ascii"), hashlib.sha256)
+    return _b64encode(digest.digest())
+
+
+def verify_license(settings: AppSettings, key: str | None) -> License | None:
+    """Return a valid license, or ``None`` when the key is missing/invalid."""
+    if not key:
+        return None
+    parts = key.strip().split(".")
+    if len(parts) != 3 or parts[0] != _LICENSE_PREFIX:
+        return None
+    _, encoded, signature = parts
+    expected = _sign(encoded, resolve_license_secret(settings))
+    if not hmac.compare_digest(expected, signature):
+        return None
+    try:
+        payload = json.loads(_b64decode(encoded).decode("utf-8"))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    expires = int(payload.get("expires") or 0)
+    if expires <= int(time.time()):
+        return None
+    plan = str(payload.get("plan") or "pro")
+    return License(
+        key=key.strip(),
+        email=str(payload.get("email") or ""),
+        plan=plan,
+        issued_at=int(payload.get("issued") or 0),
+        expires_at=expires,
+        pro=plan == "pro",
+    )
+
+
+# --------------------------------------------------------------------------
+# Stripe
+# --------------------------------------------------------------------------
+
+
+def stripe_enabled(settings: AppSettings) -> bool:
+    billing = settings.billing
+    return bool(billing.enabled and billing.stripe_secret_key.strip())
+
+
+def _stripe_post(settings: AppSettings, path: str, data: dict[str, Any]) -> dict:
+    billing = settings.billing
+    body = urllib.parse.urlencode(data, doseq=True).encode("utf-8")
+    request = urllib.request.Request(
+        f"{_STRIPE_API}/{path}",
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {billing.stripe_secret_key.strip()}",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:400]
+        raise ProviderError(
+            f"Stripe rejected the request (HTTP {exc.code}).",
+            hint="Check the Stripe secret key and price configuration.",
+            details={"detail": detail},
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise ProviderError(
+            "Could not reach Stripe.",
+            hint="Check the outbound network connection of the host.",
+            details={"reason": str(exc.reason)},
+        ) from exc
+    try:
+        parsed = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise ProviderError("Stripe returned a non-JSON response.") from exc
+    if not isinstance(parsed, dict):
+        raise ProviderError("Stripe returned an unexpected response.")
+    return parsed
+
+
+def create_checkout_session(
+    settings: AppSettings,
+    *,
+    success_url: str,
+    cancel_url: str,
+    client_email: str = "",
+) -> dict[str, Any]:
+    """Create a Stripe Checkout session for the Pro plan."""
+    if not stripe_enabled(settings):
+        raise RequestValidationError(
+            "Payments are not configured on this instance.",
+            hint="Set BLURX_BILLING_ENABLED=true and BLURX_BILLING_STRIPE_SECRET_KEY.",
+        )
+    billing = settings.billing
+    data: dict[str, Any] = {
+        "mode": "payment",
+        "success_url": success_url,
+        "cancel_url": cancel_url,
+        "client_reference_id": client_email or "",
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": billing.currency.lower(),
+        "line_items[0][price_data][unit_amount]": str(billing.pro_amount_cents),
+        "line_items[0][price_data][product_data][name]": f"{billing.license_issuer} Pro",
+        "line_items[0][price_data][product_data][description]": (
+            f"{billing.pro_days} days of Pro limits for the hosted BlurX workbench."
+        ),
+        "metadata[product]": "blurx-pro",
+        "metadata[license_days]": str(billing.pro_days),
+    }
+    if client_email:
+        data["customer_email"] = client_email
+    session = _stripe_post(settings, "checkout/sessions", data)
+    url = str(session.get("url") or "")
+    if not url:
+        raise ProviderError("Stripe did not return a checkout URL.")
+    return {
+        "id": str(session.get("id") or ""),
+        "url": url,
+        "amount_cents": billing.pro_amount_cents,
+        "currency": billing.currency.lower(),
+    }
+
+
+def verify_webhook_signature(
+    payload: bytes, signature_header: str, webhook_secret: str
+) -> bool:
+    """Validate a Stripe webhook signature (``t=...,v1=...``)."""
+    if not signature_header or not webhook_secret:
+        return False
+    timestamp = ""
+    signatures: list[str] = []
+    for part in signature_header.split(","):
+        name, _, value = part.partition("=")
+        name = name.strip()
+        value = value.strip()
+        if name == "t":
+            timestamp = value
+        elif name == "v1":
+            signatures.append(value)
+    if not timestamp or not signatures:
+        return False
+    try:
+        sent_at = int(timestamp)
+    except ValueError:
+        return False
+    if abs(int(time.time()) - sent_at) > _WEBHOOK_TOLERANCE_SECONDS:
+        return False
+    expected = hmac.new(
+        webhook_secret.encode("utf-8"),
+        f"{timestamp}.".encode("utf-8") + payload,
+        hashlib.sha256,
+    ).hexdigest()
+    return any(hmac.compare_digest(expected, candidate) for candidate in signatures)
+
+
+def parse_webhook_event(payload: bytes) -> dict[str, Any]:
+    """Parse a Stripe webhook body into a dictionary."""
+    try:
+        parsed = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RequestValidationError("The webhook body was not valid JSON.") from exc
+    if not isinstance(parsed, dict):
+        raise RequestValidationError("The webhook body was not a JSON object.")
+    return parsed
+
+
+def completed_session(event: dict[str, Any]) -> dict[str, Any]:
+    """Return the checkout session when the event is a completed payment."""
+    if str(event.get("type") or "") != "checkout.session.completed":
+        return {}
+    session = event.get("data", {})
+    if isinstance(session, dict):
+        session = session.get("object", {})
+    if not isinstance(session, dict):
+        return {}
+    return session
+
+
+def store_license(settings: AppSettings, license_key: str, email: str) -> Path:
+    """Persist an issued license so it can be claimed later by the buyer."""
+    licenses_dir = settings.resolve_data_dir() / "licenses"
+    licenses_dir.mkdir(parents=True, exist_ok=True)
+    stamp = secrets.token_hex(6)
+    target = licenses_dir / f"{stamp}.json"
+    target.write_text(
+        json.dumps({"license": license_key, "email": email}, indent=2),
+        encoding="utf-8",
+    )
+    return target
+
+
+def claim_license(settings: AppSettings, email: str) -> str | None:
+    """Find the most recent license issued for an email address."""
+    email = (email or "").strip().lower()
+    if not email:
+        return None
+    licenses_dir = settings.resolve_data_dir() / "licenses"
+    if not licenses_dir.is_dir():
+        return None
+    best: tuple[float, str] | None = None
+    for candidate in licenses_dir.glob("*.json"):
+        try:
+            record = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        if str(record.get("email") or "").strip().lower() != email:
+            continue
+        key = str(record.get("license") or "")
+        if not key:
+            continue
+        try:
+            modified = candidate.stat().st_mtime
+        except OSError:
+            continue
+        if best is None or modified > best[0]:
+            best = (modified, key)
+    return best[1] if best else None
