@@ -66,8 +66,18 @@ current pricing before relying on it.
 
 ## Option D — Any VPS (cheapest at scale)
 
+The fastest route on a fresh Ubuntu box with no domain at all:
+
 ```bash
-# Ubuntu 24.04, as root
+# Ubuntu 24.04, as root. Installs tesseract, Python, Caddy and two services,
+# then obtains a free HTTPS certificate for <name>.duckdns.org.
+git clone https://github.com/Venu-exe/blurx.git && cd blurx
+sudo ./deploy/provision-vm.sh
+```
+
+Docker is an alternative if you prefer containers:
+
+```bash
 apt-get update && apt-get install -y docker.io
 git clone https://github.com/Venu-exe/blurx.git && cd blurx
 docker build -t blurx .
@@ -86,9 +96,9 @@ blurx.example.com {
 }
 ```
 
-Caddy issues a free HTTPS certificate automatically — still no domain purchase
-required if you use a free subdomain, but a domain (~$10/yr) makes the URL
-look professional.
+Caddy issues a free HTTPS certificate automatically. You do not need to buy a
+domain: DuckDNS (`blurx.duckdns.org`) and `sslip.io` (IP-derived) are both
+free, and [`FREE-HOSTING.md`](FREE-HOSTING.md) walks through both.
 
 ## Option E — Google Cloud Run (the `gcloud` CLI is already installed here)
 

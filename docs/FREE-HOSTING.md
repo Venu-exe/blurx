@@ -7,7 +7,7 @@ public HTTPS URL for free. What differs is *who keeps the server awake*.
 | --- | --- | --- | --- | --- |
 | **Cloudflare quick tunnel** (installed here) | random `*.trycloudflare.com` | ₹0 | only while this machine is on | no |
 | **ngrok free static domain** | fixed `*.ngrok-free.app` | ₹0 | only while this machine is on | free signup |
-| **Oracle Cloud Always Free VM** | `https://<ip>.sslip.io` | ₹0 | **yes, 24/7** | free signup + card for identity check |
+| **Oracle Cloud Always Free VM + DuckDNS** | `https://blurx.duckdns.org` | ₹0 | **yes, 24/7** | free signups + card for identity check |
 | **Google Cloud Run** | `https://blurx-….run.app` | free tier, card required | yes (scales to zero) | Google account + billing |
 | **Render** | `https://….onrender.com` | free plan sleeps after 15 min | no on free plan | free signup |
 
@@ -67,59 +67,60 @@ The free plan shows a one-time browser warning page before the app; API calls
 with the `ngrok-skip-browser-warning` header bypass it. For a customer-facing
 site, Option 3 avoids that.
 
-## Option 3 — Oracle Cloud Always Free (true 24/7, no domain)
+## Option 3 — Oracle Cloud Always Free + DuckDNS (true 24/7, named URL)
 
-Oracle's Always Free tier includes an ARM VM that stays up permanently. It
-requires a card for identity verification (not charged), so it is the best
-“free forever” option if you can pass signup.
+This is the only free option that gives you **both** a permanent `blurx`-style
+URL and a server that stays on when your laptop is asleep. It needs two free
+signups and about 20 minutes; after that `deploy/provision-vm.sh` does all the
+work on the server.
 
-1. Sign up at <https://www.oracle.com/cloud/free/> and create an **Always Free**
-   Ampere A1 instance (Ubuntu 24.04, 1 OCPU / 6 GB is plenty).
-2. Open ingress for ports **80** and **443** in the subnet's security list.
-3. Install Docker and run BlurX:
+**1. Claim the name (2 minutes, free).**
 
-   ```bash
-   sudo apt-get update && sudo apt-get install -y docker.io
-   git clone https://github.com/Venu-exe/blurx.git && cd blurx
-   sudo docker build -t blurx .
-   sudo docker run -d --restart unless-stopped --name blurx \
-     -p 8000:8000 -v blurx-data:/data \
-     -e BLURX_WEB_ACCESS_KEY='a-long-random-string' \
-     -e BLURX_WEB_HOST=0.0.0.0 \
-     -e BLURX_WEB_TRUST_PROXY=true \
-     blurx
-   ```
+Go to <https://www.duckdns.org>, sign in with GitHub/Google, type `blurx` under
+*add domain*, and copy the **token** at the top of the page. You now own
+`blurx.duckdns.org` forever, for ₹0, with no domain purchase and no card.
 
-4. Get HTTPS **without buying a domain** using `sslip.io`, a free wildcard DNS
-   service that maps an IP to a hostname. If your VM IP is `140.238.1.2`, the
-   hostname is `140-238-1-2.sslip.io`.
+**2. Create the server (10 minutes, free).**
 
-   Install Caddy (it obtains a Let's Encrypt certificate automatically):
+Sign up at <https://www.oracle.com/cloud/free/>, then create an **Always Free**
+Ampere A1 instance: Ubuntu 24.04, 1 OCPU / 6 GB is ample (BlurX needs ~1 GB).
+Save the SSH key Oracle offers you. Oracle asks for a card for identity
+verification; Always Free resources are not charged.
 
-   ```bash
-   sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
-   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
-     | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
-     | sudo tee /etc/apt/sources.list.d/caddy-stable.list
-   sudo apt-get update && sudo apt-get install -y caddy
-   ```
+Two firewall layers must be opened, and this trips almost everyone up:
 
-   `/etc/caddy/Caddyfile`:
+- **Cloud side:** Networking → VCN → Security Lists → Default Security List →
+  add ingress rules for TCP **80** and TCP **443** from `0.0.0.0/0`.
+- **Host side:** handled by the script below (it opens ufw and removes Oracle's
+  default REJECT rule).
 
-   ```
-   140-238-1-2.sslip.io {
-       reverse_proxy 127.0.0.1:8000
-   }
-   ```
+**3. Provision (one command, 10 minutes).**
 
-   ```bash
-   sudo systemctl reload caddy
-   ```
+```bash
+ssh ubuntu@<your-vm-public-ip>
+git clone https://github.com/Venu-exe/blurx.git
+cd blurx
+sudo ./deploy/provision-vm.sh
+```
 
-You now have `https://140-238-1-2.sslip.io` — HTTPS, no domain purchase, and the
-VM stays up 24/7. Keep the instance's public IP (reserve it if Oracle offers
-that), or update the Caddyfile and DNS name if the IP changes.
+It prompts for the DuckDNS subdomain (`blurx`), the token, and your UPI details,
+then installs tesseract, Python, Caddy and two systemd services, issues a real
+Let's Encrypt certificate, and prints the access key. Re-running it later is
+safe: it updates the code and leaves `/etc/blurx/blurx.env` alone.
+
+You end up with:
+
+```
+https://blurx.duckdns.org/           workbench
+https://blurx.duckdns.org/pricing    UPI checkout
+systemctl status blurx              the app
+journalctl -u blurx -f              logs
+```
+
+**If you would rather not use DuckDNS**, `sslip.io` needs no signup at all: the
+hostname is derived from the VM's IP, e.g. `140-238-1-2.sslip.io` for
+`140.238.1.2`. Put that in `/etc/caddy/Caddyfile` instead and reload Caddy —
+you get the same HTTPS, just a less memorable name.
 
 ## Option 4 — Google Cloud Run
 
@@ -167,6 +168,6 @@ systemd-inhibit --what=idle:sleep --why="BlurX is serving" sleep infinity
 
 - **Today, ₹0, no signup:** Option 1 (already installed). Accept that the URL
   changes and the laptop must stay on.
-- **Stable URL, ₹0, no signup drama:** Option 3 (Oracle). This is the real
-  “24/7 with no domain” answer.
+- **Stable URL, ₹0, no domain:** Option 3 (Oracle + DuckDNS) gives
+  `https://blurx.duckdns.org` and real 24/7 uptime.
 - **Managed, no server admin:** Render Starter once you have paying customers.

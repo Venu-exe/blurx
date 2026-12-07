@@ -185,9 +185,21 @@ The services restart automatically and start at boot (`loginctl enable-linger`).
 They keep running while the machine is powered on; see
 [`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md) for the honest caveats (the
 quick-tunnel URL changes after a restart, and a sleeping laptop is offline).
-That document also covers the two ways to get a **stable** free URL with no
-domain purchase: an ngrok free static domain, or Oracle Cloud Always Free plus
-`sslip.io` for HTTPS.
+
+**A permanent name and real 24/7, still no domain —** a free Oracle Cloud
+Always Free VM plus a free DuckDNS name gives `https://blurx.duckdns.org` with
+a real Let's Encrypt certificate:
+
+```bash
+ssh ubuntu@<vm-ip>            # Always Free Ampere A1, Ubuntu 24.04
+git clone https://github.com/Venu-exe/blurx.git && cd blurx
+sudo ./deploy/provision-vm.sh   # prompts for the DuckDNS token and UPI details
+```
+
+That script installs tesseract, Python, Caddy and two systemd services, renews
+the DNS record every 5 minutes, and prints your access key. [`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md)
+covers the two firewall layers and the fallbacks (ngrok static domain,
+`sslip.io` if you would rather skip DuckDNS).
 
 **Managed hosts:**
 
