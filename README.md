@@ -13,6 +13,17 @@ is still present in the pixels.** BlurX enhances visibility, fuses several OCR
 passes, and reconstructs code layout from geometry. It never fills gaps with
 invented characters, and it never presents an AI guess as extracted text.
 
+## Demo
+
+Everything below is a real recording of this application — the web workbench
+analysing a bundled blurred sample, the code view with reconstructed
+indentation, the opaque-redaction warning, and the CLI.
+
+![BlurX demo: restoring source code from a blurred screenshot in the web workbench](docs/media/blurx-demo.gif)
+
+**[▶ Download the MP4 demo (33 s, 580 KB)](docs/media/blurx-demo.mp4)** ·
+[poster frame](docs/media/blurx-demo-poster.png)
+
 ## What it does
 
 - **Image enhancement (OpenCV):** deskew, grayscale, upscaling, denoising,
@@ -38,6 +49,19 @@ invented characters, and it never presents an AI guess as extracted text.
   gauge, warnings, OCR pass table, downloads (TXT, code, Markdown, JSON).
 - **No paid APIs or network calls** are required. Ollama is optional and only
   used when explicitly selected.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![The workbench with a sample image queued](docs/media/02-sample-selected.png) | ![Raw OCR output with confidence and pass metadata](docs/media/03-result-ocr.png) |
+| **Workbench** — drop a file or pick a bundled sample | **Raw OCR** — fused text with confidence, agreement and pass count |
+| ![Code view with reconstructed indentation](docs/media/04-result-code.png) | ![Critical warning for an opaque redaction](docs/media/07-opaque-redaction-warning.png) |
+| **Code view** — indentation rebuilt from word geometry | **Honesty** — content under an opaque bar is reported as unrecoverable, never invented |
+
+More: [AI guesses tab](docs/media/05-ai-guesses-tab.png) ·
+[provenance and OCR passes](docs/media/06-provenance-passes.png) ·
+[home screen](docs/media/01-workbench-home.png)
 
 ## Honest limits
 
@@ -234,6 +258,18 @@ bytes ──► validation ──► enhancement variants ──► multi-pass O
 
 `scripts/demo.py` analyses the bundled samples with the same pipeline as the
 CLI and web app, prints confidence/language/warnings, and can write artifacts.
+
+### Regenerating the README media
+
+The demo video and screenshots are real captures of the running app, so they
+can be regenerated after any UI change:
+
+```bash
+pip install -e ".[media]"                       # selenium
+.venv/bin/blurx serve --port 8232 &             # the app must be running
+.venv/bin/python scripts/capture_media.py       # screenshots + video frames
+.venv/bin/python scripts/build_media.py         # docs/media/*.mp4 and *.gif
+```
 
 Tests use synthetic images rendered with a real monospace font, so they cover
 clean text, blur, noise, pixelation, documents, opaque redaction, the web API,
