@@ -5,9 +5,14 @@
 #   2. In Render: New -> Blueprint -> select the repo -> Apply.
 #   3. Render builds the Dockerfile and gives you a public URL.
 #
-# The free tier sleeps after 15 minutes of inactivity (the first request after
-# a sleep takes ~1 minute). Switch to the "Starter" plan for an always-on
-# instance and a custom domain when you are ready to charge for access.
+# Two free-tier facts worth knowing:
+#   * Render's free plan has no persistent disk, so /data is wiped on every
+#     deploy. Uploads are short-lived anyway (BLURX_WEB_JOB_TTL_HOURS), but the
+#     license signing secret must survive or every key you sold stops working.
+#     That is why BLURX_BILLING_LICENSE_SECRET is generated once here and kept
+#     as an environment variable instead of a file on disk.
+#   * Free instances sleep after 15 minutes idle; the next request takes ~1
+#     minute. Use the Starter plan, or an always-on VM, when you start charging.
 services:
   - type: web
     name: blurx
@@ -26,7 +31,11 @@ services:
         generateValue: true
       - key: BLURX_WEB_RATE_LIMIT_PER_MINUTE
         value: "20"
-    disk:
-      name: blurx-data
-      mountPath: /data
-      sizeGB: 1
+      - key: BLURX_WEB_JOB_TTL_HOURS
+        value: "6"
+      - key: BLURX_WEB_TRUST_PROXY
+        value: "true"
+      # Stable signing key: licenses keep working across redeploys even though
+      # the filesystem does not. Never print or rotate this once keys are sold.
+      - key: BLURX_BILLING_LICENSE_SECRET
+        generateValue: true

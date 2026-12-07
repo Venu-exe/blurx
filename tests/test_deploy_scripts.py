@@ -80,3 +80,71 @@ def test_duckdns_updater_never_echoes_the_token():
     for line in body.splitlines():
         if line.strip().startswith(("echo", "printf")):
             assert "$TOKEN" not in line or "missing" in line
+
+
+def _fake_home(tmp_path: Path) -> Path:
+    home = tmp_path / "home"
+    (home / ".config" / "blurx").mkdir(parents=True)
+    (home / ".config" / "blurx" / "duckdns.env").write_text(
+        "DUCKDNS_DOMAIN=blurx\nDUCKDNS_TOKEN=super-secret-token\n", encoding="utf-8"
+    )
+    (home / ".config" / "blurx" / "blurx.env").write_text(
+        'BLURX_BILLING_UPI_ID="seller@okhdfcbank"\n'
+        'BLURX_BILLING_PRICE_INR=499\n'
+        'BLURX_BILLING_PAYEE_NAME="Venu Gopal"\n',
+        encoding="utf-8",
+    )
+    return home
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+def test_cutover_dry_run_plans_without_connecting(tmp_path):
+    home = _fake_home(tmp_path)
+
+    result = subprocess.run(
+        [str(DEPLOY / "cutover-to-vm.sh"), "ubuntu@203.0.113.9", "--dry-run"],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "https://blurx.duckdns.org" in out
+    assert "dry run" in out
+    # The token must never be printed, in dry run or otherwise.
+    assert "super-secret-token" not in out + result.stderr
+    assert "***redacted***" in out
+    assert "seller@okhdfcbank" in out
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+def test_cutover_refuses_a_host_without_a_user(tmp_path):
+    result = subprocess.run(
+        [str(DEPLOY / "cutover-to-vm.sh"), "203.0.113.9", "--dry-run"],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(_fake_home(tmp_path)), "PATH": "/usr/bin:/bin"},
+    )
+
+    assert result.returncode != 0
+    assert "user@host" in result.stderr
+
+
+def test_render_blueprint_is_valid_and_has_no_paid_only_features():
+    yaml = pytest.importorskip("yaml")
+
+    blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
+    service = blueprint["services"][0]
+    keys = {item["key"] for item in service["envVars"]}
+
+    assert service["plan"] == "free"
+    assert service["runtime"] == "docker"
+    assert service["healthCheckPath"] == "/healthz"
+    # Free instances have no persistent disk; asking for one fails the deploy.
+    assert "disk" not in service
+    # The license secret must survive redeploys, so it is a stable env var.
+    assert "BLURX_BILLING_LICENSE_SECRET" in keys
+    assert service["envVars"][[k["key"] for k in service["envVars"]].index(
+        "BLURX_BILLING_LICENSE_SECRET"
+    )]["generateValue"] is True
