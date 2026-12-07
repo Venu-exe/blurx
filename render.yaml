@@ -35,6 +35,12 @@ services:
         value: "6"
       - key: BLURX_WEB_TRUST_PROXY
         value: "true"
+      # 512 MB of RAM: one worker, and smaller uploads so a big screenshot
+      # cannot OOM the instance mid-analysis.
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: BLURX_WEB_MAX_UPLOAD_MB
+        value: "8"
       # Stable signing key: licenses keep working across redeploys even though
       # the filesystem does not. Never print or rotate this once keys are sold.
       - key: BLURX_BILLING_LICENSE_SECRET
