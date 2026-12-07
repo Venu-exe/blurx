@@ -9,7 +9,30 @@ public HTTPS URL for free. What differs is *who keeps the server awake*.
 | **ngrok free static domain** | fixed `*.ngrok-free.app` | ₹0 | only while this machine is on | free signup |
 | **Oracle Cloud Always Free VM + DuckDNS** | `https://blurx.duckdns.org` | ₹0 | **yes, 24/7** | free signups + card for identity check |
 | **Google Cloud Run** | `https://blurx-….run.app` | free tier, card required | yes (scales to zero) | Google account + billing |
-| **Render** | `https://….onrender.com` | free plan sleeps after 15 min | no on free plan | free signup |
+| **Render free + keepalive** | `https://blurx.onrender.com` | free plan sleeps after 15 min, a 10-minute ping keeps it awake | **effectively yes** inside 750 h/month | free GitHub signup, **no card** |
+
+## Option 0 — Render free + keepalive (no card, no domain, no VM)
+
+This is the only option that needs **no payment method at all**. Render's free
+plan spins a service down after 15 minutes of silence; the repository ships
+`.github/workflows/keepalive.yml`, which requests `/healthz` every 10 minutes
+and keeps it warm. One service running around the clock needs 730 of the 750
+free instance-hours per month, so it fits.
+
+1. <https://dashboard.render.com/> → **Sign in with GitHub**. No card.
+2. **New → Blueprint** → pick `Venu-exe/blurx` → **Apply**. `render.yaml`
+   builds the Dockerfile and creates `https://blurx.onrender.com`
+   (if the name is taken, Render appends a suffix — update `BLURX_URL` in the
+   keepalive workflow to match).
+3. Open the service → **Environment** → copy `BLURX_WEB_ACCESS_KEY`.
+4. Enable the keepalive: the workflow runs on a schedule, but GitHub disables
+   scheduled workflows in repositories with no activity for 60 days. If the
+   pings stop, run it once from the Actions tab to re-arm it.
+
+Trade-offs, stated plainly: the first request after a real restart still takes
+~30–60 seconds, uploads and the license secret live in environment variables
+rather than a disk, and Render can restart the service at any time. For a
+paying customer the safe move is still a VM (Option 3).
 
 ## Option 1 — this machine + Cloudflare quick tunnel (already set up)
 

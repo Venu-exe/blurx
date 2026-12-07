@@ -203,8 +203,14 @@ covers the two firewall layers and the fallbacks (ngrok static domain,
 
 **Managed hosts:**
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Venu-exe/blurx)
+
+Render's free plan needs no card: that button signs you in with GitHub, reads
+`render.yaml` and builds this repository. The free instance sleeps after 15
+minutes idle, and the bundled `keepalive` workflow pings `/healthz` every 10
+minutes to keep it awake inside the 750 free hours per month.
+
 ```bash
-# Render: push to GitHub, then New → Blueprint → pick this repo
 # Fly.io
 fly launch --no-deploy --copy-config
 fly volumes create blurx_data --size 1
