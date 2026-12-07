@@ -371,3 +371,14 @@ def test_upi_qr_is_unavailable_without_configuration(client):
     response = client.get("/api/billing/upi.svg")
     assert response.status_code == 400
     assert response.get_json()["error"]["code"] == "invalid_request"
+
+
+def test_pricing_is_reachable_from_the_header_not_only_the_footer(client):
+    body = client.get("/").get_data(as_text=True)
+
+    # A visible header button: people do not scroll to the footer.
+    assert 'class="nav-cta" href="/pricing"' in body
+    assert 'aria-label="Pricing and Pro license"' in body
+    # The tier badge doubles as an upgrade link.
+    assert 'class="tier-badge" id="tier-badge" href="/pricing"' in body
+    assert body.count('href="/pricing"') >= 2

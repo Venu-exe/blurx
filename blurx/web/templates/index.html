@@ -35,7 +35,10 @@
         <span class="status-dot" id="engine-dot"></span>
         <span id="engine-label">checking engine…</span>
       </span>
-      <a class="quiet-link" href="https://github.com/" target="_blank" rel="noopener" hidden>Docs</a>
+      <a class="nav-cta" href="/pricing" aria-label="Pricing and Pro license">
+        Pricing
+        <span class="nav-cta-tag" aria-hidden="true">Pro</span>
+      </a>
     </div>
   </header>
 
@@ -132,7 +135,10 @@
             <input id="license-key" type="text" placeholder="BLRX1…" autocomplete="off" spellcheck="false">
           </label>
           <div class="control-actions">
-            <span class="tier-badge" id="tier-badge" hidden>free tier</span>
+            <a class="tier-badge" id="tier-badge" href="/pricing" hidden>
+              <span id="tier-label">free tier</span>
+              <span class="tier-badge-arrow" aria-hidden="true">→</span>
+            </a>
             <button class="button primary" type="submit" id="analyze-btn" disabled>
               <span class="button-spinner" aria-hidden="true"></span>
               <span id="analyze-label">Analyze</span>

@@ -161,9 +161,14 @@
       if (dom.tierBadge) {
         const isPro = session.tier === "pro";
         dom.tierBadge.hidden = false;
-        dom.tierBadge.textContent = isPro
-          ? `pro · ${session.license?.days_left ?? "?"} day(s) left`
-          : "free tier";
+        if (dom.tierLabel) {
+          dom.tierLabel.textContent = isPro
+            ? `pro · ${session.license?.days_left ?? "?"} day(s) left`
+            : "free tier";
+        }
+        dom.tierBadge.title = isPro
+          ? "Your Pro license is active — see plans and validity."
+          : "You are on the free limits — compare plans and upgrade.";
         dom.tierBadge.classList.toggle("is-pro", isPro);
       }
       if (dom.dropHint) {
@@ -923,6 +928,7 @@
     dom.accessKey = $("#access-key");
     dom.licenseKey = $("#license-key");
     dom.tierBadge = $("#tier-badge");
+    dom.tierLabel = $("#tier-label");
     dom.getProLink = $("#get-pro-link");
     dom.claimLicenseLink = $("#claim-license-link");
 
