@@ -94,7 +94,14 @@ def _client_ip(settings: AppSettings) -> str:
 
 def _path_is_public(path: str) -> bool:
     """Paths that stay reachable when an access key protects the instance."""
-    if path in {"/", "/healthz", "/api/config", "/pricing", "/api/billing/upi.svg"}:
+    if path in {
+        "/",
+        "/healthz",
+        "/api/config",
+        "/pricing",
+        "/api/billing/upi",
+        "/api/billing/upi.svg",
+    }:
         return True
     if path.startswith("/static/"):
         return True

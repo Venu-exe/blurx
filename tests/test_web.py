@@ -179,6 +179,29 @@ def test_access_key_is_required_when_configured(tmp_path):
     assert allowed.get_json()["requires_access_key"] is True
 
 
+def test_upi_intent_stays_public_behind_an_access_key(tmp_path):
+    settings = _settings(tmp_path)
+    settings = AppSettings(
+        data_dir=settings.data_dir,
+        log_level="ERROR",
+        preprocessing=settings.preprocessing,
+        ocr=settings.ocr,
+        web=WebSettings(
+            max_upload_mb=5,
+            max_files=3,
+            max_pixels=20_000_000,
+            access_key="secret-key",
+        ),
+        billing=BillingSettings(upi_id="seller@okhdfcbank", price_inr=199),
+    )
+    client = create_app(settings).test_client()
+
+    intent = client.get("/api/billing/upi")
+    assert intent.status_code == 200
+    assert intent.get_json()["amount_inr"] == 199
+    assert client.get("/api/billing/upi.svg").status_code == 200
+
+
 def test_license_key_unlocks_pro_limits(tmp_path):
     from blurx.billing import mint_license
 
