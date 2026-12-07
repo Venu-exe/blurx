@@ -191,6 +191,64 @@
         </article>
       </div>
     </section>
+    <section class="home-pricing" id="plans" aria-labelledby="plans-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow"><span></span> Plans</p>
+          <h2 id="plans-title">Free to use. Pro when you need the ceiling raised.</h2>
+        </div>
+        <p class="section-note">
+          <a class="footer-link" href="/pricing">Full pricing, license terms and FAQ →</a>
+        </p>
+      </div>
+
+      <div class="home-pricing-grid">
+        <article class="price-card">
+          <p class="eyebrow"><span></span> Free</p>
+          <p class="price-tag">₹0</p>
+          <p class="price-sub">forever · no account</p>
+          <ul class="price-list">
+            <li>{{ free_upload_mb }} MB per image</li>
+            <li>{{ free_files }} image(s) per run</li>
+            <li>{{ rate_limit }} analyses / minute</li>
+            <li>Every OCR, code and provenance feature</li>
+          </ul>
+          <a class="button ghost" href="#analyze-form">Use the workbench</a>
+        </article>
+
+        <article class="price-card is-featured">
+          <p class="eyebrow"><span></span> Pro</p>
+          <p class="price-tag">₹{{ price_inr }}</p>
+          <p class="price-sub">one payment · {{ pro_days }} days</p>
+          <ul class="price-list">
+            <li><strong>{{ pro_upload_mb }} MB</strong> per image</li>
+            <li><strong>{{ pro_files }}</strong> images per run</li>
+            <li><strong>{{ rate_limit * 5 if rate_limit else 0 }}</strong> analyses / minute</li>
+            <li>Everything in Free</li>
+          </ul>
+
+          {% if upi_configured %}
+          <div class="home-pay">
+            <img class="home-qr" src="/api/billing/upi.svg" width="128" height="128"
+                 alt="UPI QR code for ₹{{ price_inr }}">
+            <div class="home-pay-copy">
+              <p class="home-pay-title">Scan to pay ₹{{ price_inr }}</p>
+              <p class="pay-note">
+                GPay · PhonePe · Paytm · any UPI app
+                {% if contact_email %}<br>then send the reference to
+                <a class="footer-link" href="mailto:{{ contact_email }}?subject=BlurX%20Pro%20payment">{{ contact_email }}</a>{% endif %}
+              </p>
+            </div>
+          </div>
+          <a class="button primary" href="/pricing">Get a license key →</a>
+          {% elif payment_link %}
+          <a class="button primary" href="{{ payment_link }}" target="_blank" rel="noopener">Pay ₹{{ price_inr }}</a>
+          {% else %}
+          <a class="button ghost" href="/pricing">See how licensing works</a>
+          {% endif %}
+        </article>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">

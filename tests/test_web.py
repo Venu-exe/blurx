@@ -382,3 +382,37 @@ def test_pricing_is_reachable_from_the_header_not_only_the_footer(client):
     # The tier badge doubles as an upgrade link.
     assert 'class="tier-badge" id="tier-badge" href="/pricing"' in body
     assert body.count('href="/pricing"') >= 2
+
+
+def test_the_front_page_sells_pro_with_the_qr_inline(tmp_path):
+    settings = _settings(tmp_path)
+    settings = AppSettings(
+        data_dir=settings.data_dir,
+        log_level="ERROR",
+        preprocessing=settings.preprocessing,
+        ocr=settings.ocr,
+        web=settings.web,
+        billing=BillingSettings(
+            upi_id="seller@okhdfcbank",
+            payee_name="Venu",
+            price_inr=199,
+            contact_email="seller@example.com",
+        ),
+    )
+    body = create_app(settings).test_client().get("/").get_data(as_text=True)
+
+    # The plans must be visible without navigating anywhere.
+    assert 'id="plans"' in body
+    assert "₹199" in body
+    assert "/api/billing/upi.svg" in body
+    assert "Scan to pay" in body
+    assert "seller@example.com" in body
+    assert "60" in body  # the Pro per-image limit
+
+
+def test_the_front_page_degrades_cleanly_without_payments(client):
+    body = client.get("/").get_data(as_text=True)
+
+    assert 'id="plans"' in body
+    assert "/api/billing/upi.svg" not in body
+    assert "See how licensing works" in body

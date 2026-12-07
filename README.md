@@ -61,6 +61,7 @@ indentation, the opaque-redaction warning, and the CLI.
 
 More: [AI guesses tab](docs/media/05-ai-guesses-tab.png) ·
 [provenance and OCR passes](docs/media/06-provenance-passes.png) ·
+[plans on the front page](docs/media/09-plans.png) ·
 [pricing and UPI checkout](docs/media/08-pricing.png) ·
 [home screen](docs/media/01-workbench-home.png)
 
@@ -233,7 +234,9 @@ BlurX has two built-in tiers: a free tier and a **Pro license** that raises
 upload limits and the rate limit. Licenses are signed tokens — no database, no
 subscription service.
 
-![The pricing page with a live UPI QR code](docs/media/08-pricing.png)
+![The plans band on the front page, with a live UPI QR code](docs/media/09-plans.png)
+
+![The dedicated pricing page](docs/media/08-pricing.png)
 
 The `/pricing` page can take payments **without Stripe, a company or a domain**
 by showing a UPI QR code:

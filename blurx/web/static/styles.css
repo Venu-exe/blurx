@@ -1314,3 +1314,45 @@ button, input, select { font: inherit; color: inherit; }
   .pay-grid { grid-template-columns: 1fr; }
   .claim-form { grid-template-columns: 1fr; }
 }
+
+/* Plans band on the front page ------------------------------------------- */
+.home-pricing { margin-top: 54px; scroll-margin-top: 90px; }
+
+.home-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.home-pay {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 18px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(8, 12, 18, .45);
+}
+
+.home-qr {
+  width: 128px;
+  height: 128px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  flex: 0 0 auto;
+}
+
+.home-pay-copy { min-width: 0; }
+.home-pay-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.home-pay-copy .pay-note { font-size: 12.5px; line-height: 1.55; }
+
+@media (max-width: 900px) {
+  .home-pricing-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 420px) {
+  .home-pay { flex-direction: column; align-items: flex-start; }
+}

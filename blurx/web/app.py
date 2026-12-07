@@ -228,6 +228,29 @@ def create_app(settings: AppSettings | None = None) -> Flask:
     def _teardown(_exc) -> None:
         job_id_var.set("-")
 
+    def _pricing_context() -> dict:
+        """Everything the pricing blocks need, shared by / and /pricing."""
+        billing = settings.billing
+        return {
+            "price_inr": billing.price_inr,
+            "pro_days": billing.pro_days,
+            "pro_amount_cents": billing.pro_amount_cents,
+            "currency": billing.currency.upper(),
+            "upi_configured": bool(billing.upi_id),
+            "upi_id": billing.upi_id,
+            "payee_name": billing.payee_name or billing.license_issuer,
+            "payment_link": billing.payment_link,
+            "contact_email": billing.contact_email,
+            "support_url": billing.support_url,
+            "stripe_ready": stripe_enabled(settings),
+            "payments_configured": payments_configured(settings),
+            "free_files": settings.web.max_files,
+            "free_upload_mb": settings.web.max_upload_mb,
+            "pro_files": settings.web.pro_max_files,
+            "pro_upload_mb": settings.web.pro_max_upload_mb,
+            "rate_limit": settings.web.rate_limit_per_minute,
+        }
+
     @app.get("/")
     def index():
         return render_template(
@@ -237,36 +260,18 @@ def create_app(settings: AppSettings | None = None) -> Flask:
             max_upload_mb=settings.web.max_upload_mb,
             max_files=settings.web.max_files,
             allowed_extensions=",".join(sorted(SUPPORTED_EXTENSIONS)),
-            support_url=settings.billing.support_url,
             billing_enabled=stripe_enabled(settings),
-            payments_configured=payments_configured(settings),
+            **_pricing_context(),
         )
 
     @app.get("/pricing")
     def pricing():
-        billing = settings.billing
         return render_template(
             "pricing.html",
             version=__version__,
             disclaimer=DISCLAIMER,
-            issuer=billing.license_issuer,
-            price_inr=billing.price_inr,
-            pro_days=billing.pro_days,
-            pro_amount_cents=billing.pro_amount_cents,
-            currency=billing.currency.upper(),
-            upi_configured=bool(billing.upi_id),
-            upi_id=billing.upi_id,
-            payee_name=billing.payee_name or billing.license_issuer,
-            payment_link=billing.payment_link,
-            contact_email=billing.contact_email,
-            support_url=billing.support_url,
-            stripe_ready=stripe_enabled(settings),
-            payments_configured=payments_configured(settings),
-            free_files=settings.web.max_files,
-            free_upload_mb=settings.web.max_upload_mb,
-            pro_files=settings.web.pro_max_files,
-            pro_upload_mb=settings.web.pro_max_upload_mb,
-            rate_limit=settings.web.rate_limit_per_minute,
+            issuer=settings.billing.license_issuer,
+            **_pricing_context(),
         )
 
     @app.get("/api/billing/upi.svg")
