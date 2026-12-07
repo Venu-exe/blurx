@@ -4,6 +4,20 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+> ### ▶ Try it live: **<https://blurx.onrender.com/>**
+>
+> The free tier needs no account: 10 MB per image, 3 images per run,
+> 20 analyses per minute, every feature included.
+>
+> **Pro is paid.** It is a one-time **₹499** payment for **365 days** of higher
+> limits (60 MB per image, 10 images per run, 100 analyses per minute) and is
+> unlocked with a license key. The price, the UPI QR code and the key-claim form
+> are on the page — no account, no subscription, no card:
+> **<https://blurx.onrender.com/pricing>**.
+>
+> Running it yourself is free and always will be (MIT): the paid key only raises
+> limits on a hosted instance, it is not required to use the software.
+
 BlurX is a local Python application that makes blurred, compressed, pixelated
 or otherwise damaged text readable, then extracts it with OCR while keeping the
 provenance of every piece of output explicit.
