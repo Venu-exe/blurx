@@ -356,7 +356,11 @@ def upi_qr_svg(settings: AppSettings) -> str:
         ) from exc
     uri = upi_payment_uri(settings)
     qr = segno.make(uri, error="m")
-    return qr.svg_inline(scale=6, border=2, dark="#0b0f14", light="#ffffff")
+    svg = qr.svg_inline(scale=6, border=2, dark="#0b0f14", light="#ffffff")
+    # svg_inline() omits the XML namespace because it targets HTML embedding.
+    # The same markup is also served as a standalone image, where a browser
+    # parses it as XML and needs the namespace to render at all.
+    return svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
 
 
 def payments_configured(settings: AppSettings) -> bool:

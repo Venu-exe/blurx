@@ -180,6 +180,8 @@ def test_upi_qr_is_a_self_contained_svg(tmp_path):
     svg = upi_qr_svg(settings)
 
     assert svg.startswith("<svg")
+    # Served as a standalone image, so the namespace is mandatory.
+    assert 'xmlns="http://www.w3.org/2000/svg"' in svg
     assert "upi" not in svg  # the payload is encoded, not echoed as text
     assert len(svg) > 500
 

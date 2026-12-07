@@ -61,6 +61,7 @@ indentation, the opaque-redaction warning, and the CLI.
 
 More: [AI guesses tab](docs/media/05-ai-guesses-tab.png) ·
 [provenance and OCR passes](docs/media/06-provenance-passes.png) ·
+[pricing and UPI checkout](docs/media/08-pricing.png) ·
 [home screen](docs/media/01-workbench-home.png)
 
 ## Honest limits
@@ -214,6 +215,8 @@ BlurX has two built-in tiers: a free tier and a **Pro license** that raises
 upload limits and the rate limit. Licenses are signed tokens — no database, no
 subscription service.
 
+![The pricing page with a live UPI QR code](docs/media/08-pricing.png)
+
 The `/pricing` page can take payments **without Stripe, a company or a domain**
 by showing a UPI QR code:
 
@@ -295,6 +298,8 @@ pip install -e ".[media]"                       # selenium
 .venv/bin/blurx serve --port 8232 &             # the app must be running
 .venv/bin/python scripts/capture_media.py       # screenshots + video frames
 .venv/bin/python scripts/build_media.py         # docs/media/*.mp4 and *.gif
+BLURX_MEDIA_URL=http://127.0.0.1:8232 \
+  .venv/bin/python scripts/capture_pricing.py   # docs/media/08-pricing.png
 ```
 
 Tests use synthetic images rendered with a real monospace font, so they cover
