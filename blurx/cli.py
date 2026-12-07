@@ -220,11 +220,13 @@ def cmd_serve(args, settings: AppSettings) -> int:
 
 def cmd_license(args, settings: AppSettings) -> int:
     """Create and verify Pro licenses without needing a payment provider."""
-    from .billing import mint_license, verify_license
+    from .billing import mint_license, store_license, verify_license
 
     if args.license_command == "create":
         try:
             key = mint_license(settings, email=args.email, days=args.days)
+            if args.store:
+                store_license(settings, key, args.email)
         except BlurXError as exc:
             print(f"error: {exc.message}", file=sys.stderr)
             return 2
@@ -233,6 +235,12 @@ def cmd_license(args, settings: AppSettings) -> int:
             print(f"License written to {args.output}")
         else:
             print(key)
+        if args.store:
+            print(
+                "Stored for self-service claim: the buyer can fetch it on /pricing "
+                "with this email.",
+                file=sys.stderr,
+            )
         print(
             "Send this key to the customer. They enter it in the web UI "
             "(or send it as the X-BlurX-License header).",
@@ -392,6 +400,11 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--email", required=True, help="Customer email address")
     create.add_argument("--days", type=int, default=None, help="Validity in days")
     create.add_argument("--output", help="Write the key to a file instead of stdout")
+    create.add_argument(
+        "--store",
+        action="store_true",
+        help="Store the key so the buyer can claim it on /pricing by email",
+    )
     verify = license_sub.add_parser("verify", help="Check whether a key is valid")
     verify.add_argument("key")
     verify.add_argument("--json", action="store_true", help="Machine-readable output")

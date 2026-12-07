@@ -319,6 +319,54 @@ def store_license(settings: AppSettings, license_key: str, email: str) -> Path:
     return target
 
 
+def upi_payment_uri(settings: AppSettings, *, note: str = "BlurX Pro license") -> str:
+    """Build a standard UPI intent URI for the configured seller.
+
+    Encoding a UPI URI in a QR code lets any Indian UPI app (GPay, PhonePe,
+    Paytm, bank apps) pay without a payment gateway, company or website.
+    """
+    billing = settings.billing
+    if not billing.upi_id:
+        raise RequestValidationError(
+            "Direct payments are not configured on this instance.",
+            hint="Set BLURX_BILLING_UPI_ID to your UPI ID (for example name@okhdfcbank).",
+        )
+    params = {
+        "pa": billing.upi_id,
+        "pn": billing.payee_name or billing.license_issuer,
+        "am": f"{billing.price_inr:.2f}",
+        "cu": "INR",
+        "tn": note,
+    }
+    return "upi://pay?" + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+
+
+def upi_qr_svg(settings: AppSettings) -> str:
+    """Return the UPI intent as an inline SVG QR code.
+
+    ``segno`` is a tiny pure-Python dependency; if it is missing we fall back
+    to a clear error instead of shipping a broken image.
+    """
+    try:
+        import segno  # type: ignore import-not-found
+    except ImportError as exc:  # pragma: no cover - depends on install extra
+        raise ProviderError(
+            "QR generation is unavailable on this server.",
+            hint="Install the optional dependency: pip install 'blurx[serve]'.",
+        ) from exc
+    uri = upi_payment_uri(settings)
+    qr = segno.make(uri, error="m")
+    return qr.svg_inline(scale=6, border=2, dark="#0b0f14", light="#ffffff")
+
+
+def payments_configured(settings: AppSettings) -> bool:
+    return bool(
+        settings.billing.upi_id
+        or settings.billing.payment_link
+        or stripe_enabled(settings)
+    )
+
+
 def claim_license(settings: AppSettings, email: str) -> str | None:
     """Find the most recent license issued for an email address."""
     email = (email or "").strip().lower()

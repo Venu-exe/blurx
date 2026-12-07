@@ -76,6 +76,7 @@ debug = false
 # Hosted-instance controls -------------------------------------------------
 # access_key = "shared-secret-required-to-use-the-public-instance"
 # rate_limit_per_minute = 20
+# trust_proxy = true          # behind cloudflared / nginx / Caddy
 # max_request_mb = 256
 # pro_max_upload_mb = 60
 # pro_max_files = 40
@@ -92,3 +93,10 @@ pro_days = 365
 # license_secret = "fixed-signing-secret-for-licenses"
 support_url = "https://github.com/sponsors/Venu-exe"
 license_issuer = "BlurX"
+
+# Sell Pro keys with a UPI QR on /pricing. No company, gateway or domain.
+# upi_id = "yourname@okhdfcbank"
+# payee_name = "Your Name"
+# price_inr = 499
+# payment_link = "https://rzp.io/l/your-link"
+# contact_email = "you@example.com"

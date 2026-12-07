@@ -1,0 +1,17 @@
+[Unit]
+Description=BlurX public HTTPS tunnel (Cloudflare quick tunnel)
+Documentation=file://__PROJECT__/docs/FREE-HOSTING.md
+After=network-online.target blurx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 --logfile %h/.local/state/blurx/tunnel.log --loglevel info
+Restart=always
+RestartSec=5
+# Quick tunnels get a random *.trycloudflare.com name each start. Run
+# deploy/show-url.sh to print the current one.
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,26 @@
+[Unit]
+Description=BlurX OCR workbench (gunicorn)
+Documentation=file://__PROJECT__/docs/FREE-HOSTING.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__PROJECT__
+EnvironmentFile=%h/.config/blurx/blurx.env
+ExecStart=__PROJECT__/.venv/bin/gunicorn \
+    --bind 127.0.0.1:8000 \
+    --workers 1 \
+    --threads 4 \
+    --timeout 300 \
+    --graceful-timeout 30 \
+    --access-logfile - \
+    --error-logfile - \
+    blurx.web.wsgi:app
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

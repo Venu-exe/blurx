@@ -177,6 +177,9 @@ class WebSettings:
     # private tool; rate limiting keeps a shared deployment usable.
     access_key: str = ""
     rate_limit_per_minute: int = 20
+    # Trust one reverse proxy (Cloudflare tunnel, nginx, Caddy) in front of the
+    # app. Required for correct HTTPS URLs and per-IP rate limiting when hosted.
+    trust_proxy: bool = False
     # Absolute transport cap for a single upload request.
     max_request_mb: int = 256
     # Limits that apply when a valid Pro license is supplied.
@@ -202,6 +205,8 @@ class WebSettings:
             raise ConfigurationError("web.pro_max_files must be between 1 and 200")
         if not 1 <= self.max_request_mb <= 2048:
             raise ConfigurationError("web.max_request_mb must be between 1 and 2048")
+        if not isinstance(self.trust_proxy, bool):
+            raise ConfigurationError("web.trust_proxy must be true or false")
 
 
 @dataclass(frozen=True)
@@ -222,6 +227,14 @@ class BillingSettings:
     license_secret: str = ""
     support_url: str = "https://github.com/sponsors/Venu-exe"
     license_issuer: str = "BlurX"
+    # Direct payments without Stripe, a company or a domain. A UPI ID (India)
+    # turns the /pricing page into a working checkout: the buyer scans a QR,
+    # pays, and you mint their license with `blurx license create --store`.
+    upi_id: str = ""
+    payee_name: str = ""
+    price_inr: int = 499
+    payment_link: str = ""
+    contact_email: str = ""
 
     def __post_init__(self) -> None:
         if not 0 <= self.pro_amount_cents <= 10_000_000:
@@ -232,6 +245,17 @@ class BillingSettings:
             raise ConfigurationError("billing.currency must be a three-letter code, e.g. usd")
         if not self.support_url.startswith(("http://", "https://")):
             raise ConfigurationError("billing.support_url must start with http:// or https://")
+        if self.upi_id:
+            if "@" not in self.upi_id or len(self.upi_id) > 120 or " " in self.upi_id:
+                raise ConfigurationError(
+                    "billing.upi_id must look like 'name@bank' (no spaces)"
+                )
+        if not 0 <= self.price_inr <= 1_000_000:
+            raise ConfigurationError("billing.price_inr must be between 0 and 1000000")
+        if self.payment_link and not self.payment_link.startswith(("http://", "https://")):
+            raise ConfigurationError(
+                "billing.payment_link must start with http:// or https://"
+            )
 
 
 @dataclass(frozen=True)
@@ -277,6 +301,14 @@ class AppSettings:
             "low_confidence": self.ocr.low_confidence,
             "languages": list(self.ocr.languages),
             "billing_enabled": bool(self.billing.enabled and self.billing.stripe_secret_key),
+            "payments": {
+                "upi_id": self.billing.upi_id,
+                "payee_name": self.billing.payee_name or self.billing.license_issuer,
+                "price_inr": self.billing.price_inr,
+                "payment_link": self.billing.payment_link,
+                "contact_email": self.billing.contact_email,
+                "stripe": bool(self.billing.enabled and self.billing.stripe_secret_key),
+            },
             "support_url": self.billing.support_url,
             "disclaimer": DISCLAIMER,
         }

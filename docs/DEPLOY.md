@@ -12,6 +12,13 @@ if you want a nicer name — and only if the business starts paying for it.
 3. This repository pushed to GitHub.
 4. Nothing else. No domain, no credit card on the free tiers, no paid API.
 
+> **No domain and no account at all?** Run it from the machine you already own:
+> `./deploy/install-user-services.sh` publishes it through a free Cloudflare
+> HTTPS tunnel and starts both services at boot. The URL changes when the
+> tunnel restarts. See [`FREE-HOSTING.md`](FREE-HOSTING.md) for that option, an
+> ngrok free static domain, and Oracle Cloud Always Free with `sslip.io` HTTPS
+> (true 24/7, still no domain purchase).
+
 ## Option A — Render (easiest, recommended first)
 `render.yaml` in this repository is a ready-made Blueprint.
 

@@ -7,7 +7,13 @@ import io
 import pytest
 from PIL import Image
 
-from blurx.config import AppSettings, OCRSettings, PreprocessSettings, WebSettings
+from blurx.config import (
+    AppSettings,
+    BillingSettings,
+    OCRSettings,
+    PreprocessSettings,
+    WebSettings,
+)
 from blurx.web.app import create_app
 
 
@@ -159,9 +165,10 @@ def test_access_key_is_required_when_configured(tmp_path):
     )
     client = create_app(settings).test_client()
 
-    # Static assets and the health check stay reachable for probes.
+    # Static assets, the health check and pricing stay reachable for probes.
     assert client.get("/healthz").status_code == 200
     assert client.get("/").status_code == 200
+    assert client.get("/pricing").status_code == 200
 
     denied = client.get("/api/session")
     assert denied.status_code == 401
@@ -296,3 +303,48 @@ def test_generated_images_are_png_encoded(client, clean_code_png, require_tesser
 
     media = client.get(item["urls"]["original"])
     Image.open(io.BytesIO(media.data)).verify()
+
+
+def test_pricing_page_sells_the_pro_tier(client):
+    response = client.get("/pricing")
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "Claim your license" in body
+    assert "No subscription" in body
+    assert "How the key works" in body
+
+
+def test_pricing_page_shows_a_upi_qr_when_configured(tmp_path):
+    settings = AppSettings(
+        data_dir=str(tmp_path / "data"),
+        log_level="ERROR",
+        billing=BillingSettings(
+            upi_id="seller@okhdfcbank",
+            payee_name="Venu",
+            price_inr=199,
+            contact_email="seller@example.com",
+        ),
+    )
+    client = create_app(settings).test_client()
+
+    page = client.get("/pricing")
+    body = page.get_data(as_text=True)
+    assert page.status_code == 200
+    assert "seller@okhdfcbank" in body
+    assert "/api/billing/upi.svg" in body
+
+    qr = client.get("/api/billing/upi.svg")
+    assert qr.status_code == 200
+    assert qr.mimetype == "image/svg+xml"
+    assert qr.data.startswith(b"<svg")
+
+    intent = client.get("/api/billing/upi").get_json()
+    assert "pa=seller%40okhdfcbank" in intent["uri"]
+    assert intent["amount_inr"] == 199
+
+
+def test_upi_qr_is_unavailable_without_configuration(client):
+    response = client.get("/api/billing/upi.svg")
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "invalid_request"

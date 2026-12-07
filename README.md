@@ -171,10 +171,27 @@ API summary:
 
 ## Running it online 24/7
 
-No domain required — every host below gives you a free subdomain on day one.
+No domain required — every option gives you a free HTTPS URL.
+
+**From this machine, with no account (already scripted):**
 
 ```bash
-# Render (recommended): push to GitHub, then New → Blueprint → pick this repo
+./deploy/install-user-services.sh   # starts gunicorn + a Cloudflare HTTPS tunnel
+./deploy/show-url.sh                # prints https://<random>.trycloudflare.com
+```
+
+The services restart automatically and start at boot (`loginctl enable-linger`).
+They keep running while the machine is powered on; see
+[`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md) for the honest caveats (the
+quick-tunnel URL changes after a restart, and a sleeping laptop is offline).
+That document also covers the two ways to get a **stable** free URL with no
+domain purchase: an ngrok free static domain, or Oracle Cloud Always Free plus
+`sslip.io` for HTTPS.
+
+**Managed hosts:**
+
+```bash
+# Render: push to GitHub, then New → Blueprint → pick this repo
 # Fly.io
 fly launch --no-deploy --copy-config
 fly volumes create blurx_data --size 1
@@ -182,15 +199,14 @@ fly secrets set BLURX_WEB_ACCESS_KEY="a-long-random-string"
 fly deploy
 
 # Any Docker host
-docker build -t blurx .
-docker run -d -p 8000:8000 -v blurx-data:/data \
-  -e BLURX_WEB_ACCESS_KEY="a-long-random-string" -e BLURX_WEB_HOST=0.0.0.0 blurx
+docker compose up -d --build
 ```
 
-The repository ships `Dockerfile`, `render.yaml`, `fly.toml`, `Procfile` and a
-production WSGI entry point (`blurx.web.wsgi:app` behind gunicorn). Set
-`BLURX_WEB_ACCESS_KEY` to keep a public URL private, and `PORT` /
-`BLURX_DATA_DIR` to match your host. Full walkthrough: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+The repository ships `Dockerfile`, `docker-compose.yml`, `render.yaml`,
+`fly.toml`, `Procfile`, systemd units and a production WSGI entry point
+(`blurx.web.wsgi:app` behind gunicorn). Set `BLURX_WEB_ACCESS_KEY` to keep a
+public URL private, and `PORT` / `BLURX_DATA_DIR` to match your host. Full
+walkthrough: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Making money from it
 
@@ -198,14 +214,24 @@ BlurX has two built-in tiers: a free tier and a **Pro license** that raises
 upload limits and the rate limit. Licenses are signed tokens — no database, no
 subscription service.
 
+The `/pricing` page can take payments **without Stripe, a company or a domain**
+by showing a UPI QR code:
+
 ```bash
-# Sell manually (UPI/bank transfer + a payment link): mint a key by hand
-.venv/bin/blurx license create --email customer@example.com --days 30
-.venv/bin/blurx license verify BLRX1....
+# ~/.config/blurx/blurx.env
+BLURX_BILLING_UPI_ID=yourname@okhdfcbank
+BLURX_BILLING_PAYEE_NAME=Your Name
+BLURX_BILLING_PRICE_INR=499
+BLURX_BILLING_CONTACT_EMAIL=you@example.com
 ```
 
-Set `BLURX_BILLING_ENABLED=true` plus Stripe keys to accept self-serve
-Checkout payments instead. Full plan, pricing and cost table:
+```bash
+systemctl --user restart blurx          # pricing page now shows the QR
+.venv/bin/blurx license create --email customer@example.com --days 30 --store
+```
+
+`--store` lets the buyer claim the key on `/pricing` with the email they paid
+with. Stripe Checkout is optional. Full plan, pricing and cost table:
 [`docs/MONEY.md`](docs/MONEY.md).
 
 ## Configuration

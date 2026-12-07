@@ -9,6 +9,7 @@ import pytest
 from blurx.config import (
     AppSettings,
     AISettings,
+    BillingSettings,
     CodeSettings,
     OCRSettings,
     PreprocessSettings,
@@ -148,3 +149,37 @@ def test_find_config_path_returns_none_when_absent(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
     assert find_config_path() is None
+
+
+def test_public_dict_exposes_payment_options_without_secrets():
+    settings = AppSettings(
+        billing=BillingSettings(
+            upi_id="seller@okhdfcbank",
+            payee_name="Seller",
+            price_inr=199,
+            contact_email="seller@example.com",
+        )
+    )
+    public = settings.public_dict()
+
+    payments = public["payments"]
+    assert payments["upi_id"] == "seller@okhdfcbank"
+    assert payments["price_inr"] == 199
+    assert payments["contact_email"] == "seller@example.com"
+    assert "stripe_secret_key" not in public
+    assert "license_secret" not in public
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: BillingSettings(upi_id="not-a-upi-id"),
+        lambda: BillingSettings(upi_id="has space@bank"),
+        lambda: BillingSettings(price_inr=-1),
+        lambda: BillingSettings(payment_link="ftp://example.com/pay"),
+        lambda: WebSettings(trust_proxy="yes"),
+    ],
+)
+def test_invalid_billing_and_proxy_settings_are_rejected(factory):
+    with pytest.raises(ConfigurationError):
+        factory()

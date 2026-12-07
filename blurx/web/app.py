@@ -28,6 +28,7 @@ from flask import (
     url_for,
 )
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .. import __version__
 from ..billing import (
@@ -36,8 +37,11 @@ from ..billing import (
     create_checkout_session,
     mint_license,
     parse_webhook_event,
+    payments_configured,
     store_license,
     stripe_enabled,
+    upi_payment_uri,
+    upi_qr_svg,
     verify_license,
     verify_webhook_signature,
 )
@@ -80,16 +84,17 @@ _LICENSE_HEADER = "X-BlurX-License"
 _ACCESS_HEADER = "X-BlurX-Access-Key"
 
 
-def _client_ip() -> str:
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip() or "unknown"
+def _client_ip(settings: AppSettings) -> str:
+    if settings.web.trust_proxy:
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip() or "unknown"
     return request.remote_addr or "unknown"
 
 
 def _path_is_public(path: str) -> bool:
     """Paths that stay reachable when an access key protects the instance."""
-    if path in {"/", "/healthz", "/api/config"}:
+    if path in {"/", "/healthz", "/api/config", "/pricing", "/api/billing/upi.svg"}:
         return True
     if path.startswith("/static/"):
         return True
@@ -132,6 +137,11 @@ def create_app(settings: AppSettings | None = None) -> Flask:
         static_folder="static",
         template_folder="templates",
     )
+    if settings.web.trust_proxy:
+        # One reverse proxy (cloudflared, nginx, Caddy) sits in front of the app.
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1
+        )
     # The transport limit is the absolute cap; the per-tier limits are enforced
     # in the request handler so a license can raise them.
     max_request_mb = min(
@@ -222,6 +232,53 @@ def create_app(settings: AppSettings | None = None) -> Flask:
             allowed_extensions=",".join(sorted(SUPPORTED_EXTENSIONS)),
             support_url=settings.billing.support_url,
             billing_enabled=stripe_enabled(settings),
+            payments_configured=payments_configured(settings),
+        )
+
+    @app.get("/pricing")
+    def pricing():
+        billing = settings.billing
+        return render_template(
+            "pricing.html",
+            version=__version__,
+            disclaimer=DISCLAIMER,
+            issuer=billing.license_issuer,
+            price_inr=billing.price_inr,
+            pro_days=billing.pro_days,
+            pro_amount_cents=billing.pro_amount_cents,
+            currency=billing.currency.upper(),
+            upi_configured=bool(billing.upi_id),
+            upi_id=billing.upi_id,
+            payee_name=billing.payee_name or billing.license_issuer,
+            payment_link=billing.payment_link,
+            contact_email=billing.contact_email,
+            support_url=billing.support_url,
+            stripe_ready=stripe_enabled(settings),
+            payments_configured=payments_configured(settings),
+            free_files=settings.web.max_files,
+            free_upload_mb=settings.web.max_upload_mb,
+            pro_files=settings.web.pro_max_files,
+            pro_upload_mb=settings.web.pro_max_upload_mb,
+            rate_limit=settings.web.rate_limit_per_minute,
+        )
+
+    @app.get("/api/billing/upi.svg")
+    def billing_upi_svg():
+        svg = upi_qr_svg(settings)
+        return Response(
+            svg,
+            mimetype="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @app.get("/api/billing/upi")
+    def billing_upi_uri():
+        return jsonify(
+            {
+                "uri": upi_payment_uri(settings),
+                "amount_inr": settings.billing.price_inr,
+                "payee": settings.billing.payee_name or settings.billing.license_issuer,
+            }
         )
 
     @app.get("/healthz")
@@ -297,7 +354,7 @@ def create_app(settings: AppSettings | None = None) -> Flask:
         email = str(payload.get("email") or request.form.get("email") or "").strip()
         if not email:
             raise RequestValidationError("An email address is required.")
-        if _rate_limited(_client_ip(), 10):
+        if _rate_limited(_client_ip(settings), 10):
             raise RequestValidationError(
                 "Too many license lookups. Try again in a minute.",
             )
@@ -346,7 +403,7 @@ def create_app(settings: AppSettings | None = None) -> Flask:
         max_upload_mb = (
             settings.web.pro_max_upload_mb if is_pro else settings.web.max_upload_mb
         )
-        if _rate_limited(_client_ip(), rate_limit_for(is_pro)):
+        if _rate_limited(_client_ip(settings), rate_limit_for(is_pro)):
             raise RequestValidationError(
                 "Too many analyses from this address. Try again in a minute.",
                 hint="A Pro license raises the per-minute limit.",

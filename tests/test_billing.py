@@ -16,8 +16,11 @@ from blurx.billing import (
     mint_license,
     parse_webhook_event,
     resolve_license_secret,
+    payments_configured,
     store_license,
     stripe_enabled,
+    upi_payment_uri,
+    upi_qr_svg,
     verify_license,
     verify_webhook_signature,
 )
@@ -154,3 +157,35 @@ def test_issued_license_can_be_claimed_by_email(tmp_path):
     assert claim_license(settings, "buyer@example.com") == key
     assert claim_license(settings, "someone-else@example.com") is None
     assert claim_license(settings, "") is None
+
+
+def test_upi_intent_encodes_payee_and_amount(tmp_path):
+    settings = _settings(
+        tmp_path, upi_id="seller@okhdfcbank", payee_name="Venu", price_inr=199
+    )
+
+    uri = upi_payment_uri(settings)
+
+    assert uri.startswith("upi://pay?")
+    assert "pa=seller%40okhdfcbank" in uri
+    assert "pn=Venu" in uri
+    assert "am=199.00" in uri
+    assert "cu=INR" in uri
+    assert payments_configured(settings) is True
+
+
+def test_upi_qr_is_a_self_contained_svg(tmp_path):
+    settings = _settings(tmp_path, upi_id="seller@okhdfcbank", price_inr=99)
+
+    svg = upi_qr_svg(settings)
+
+    assert svg.startswith("<svg")
+    assert "upi" not in svg  # the payload is encoded, not echoed as text
+    assert len(svg) > 500
+
+
+def test_upi_is_optional(tmp_path):
+    settings = _settings(tmp_path)
+    assert payments_configured(settings) is False
+    with pytest.raises(RequestValidationError):
+        upi_payment_uri(settings)

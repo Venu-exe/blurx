@@ -191,8 +191,9 @@
     <p>{{ disclaimer }}</p>
     <p class="footer-meta">
       BlurX v{{ version }} · local-only processing · no paid APIs required
+      · <a class="footer-link" href="/pricing">pricing</a>
       {% if support_url %} · <a class="footer-link" href="{{ support_url }}" target="_blank" rel="noopener">support this project</a>{% endif %}
-      {% if billing_enabled %} · <a class="footer-link" href="#" id="get-pro-link">get Pro</a> · <a class="footer-link" href="#" id="claim-license-link">claim a license</a>{% endif %}
+      {% if payments_configured %} · <a class="footer-link" href="#" id="claim-license-link">claim a license</a>{% endif %}
     </p>
   </footer>
 

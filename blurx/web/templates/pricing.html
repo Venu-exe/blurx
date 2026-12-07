@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="BlurX pricing: a free tier and a one-off Pro license. No subscription, no account, no domain.">
+  <title>BlurX · pricing</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-one"></span>
+    <span class="orb orb-two"></span>
+    <span class="grid"></span>
+  </div>
+
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="BlurX home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M3 16c3.4-5.5 7.7-8.2 13-8.2S25.6 10.5 29 16c-3.4 5.5-7.7 8.2-13 8.2S6.4 21.5 3 16Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="16" cy="16" r="4.1" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>BlurX</strong>
+        <small>text · code · provenance</small>
+      </span>
+    </a>
+    <div class="header-actions">
+      <a class="quiet-link" href="/">← workbench</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero pricing-hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> Pricing</p>
+        <h1>Pay once.<br><em>Keep the bigger limits.</em></h1>
+        <p class="lede">
+          BlurX is free to use with small batches. A Pro license raises upload size,
+          batch size and the per-minute limit. It is a signed key — no account, no
+          subscription, no card stored anywhere.
+        </p>
+      </div>
+      <aside class="honesty-card">
+        <div class="honesty-head">
+          <span class="warning-mark" aria-hidden="true">i</span>
+          <h2>How the key works</h2>
+        </div>
+        <ul>
+          <li>One signed token, valid for {{ pro_days }} days.</li>
+          <li>Paste it into the “Pro license” field in the workbench.</li>
+          <li>Limits unlock immediately; nothing is uploaded anywhere else.</li>
+          <li>No auto-renewal. Nothing is charged again.</li>
+        </ul>
+        <p class="honesty-foot">If a payment fails or a key does not arrive, contact the seller before paying twice.</p>
+      </aside>
+    </section>
+
+    <section class="pricing-grid" aria-label="Plans">
+      <article class="price-card">
+        <p class="eyebrow"><span></span> Free</p>
+        <p class="price-tag">₹0</p>
+        <p class="price-sub">forever</p>
+        <ul class="price-list">
+          <li>{{ free_upload_mb }} MB per image</li>
+          <li>{{ free_files }} image(s) per run</li>
+          <li>{{ rate_limit }} analyses / minute</li>
+          <li>All OCR, code view and provenance features</li>
+          <li>Heuristic and local-Ollama suggestions</li>
+        </ul>
+        <a class="button ghost" href="/">Open the workbench</a>
+      </article>
+
+      <article class="price-card is-featured">
+        <p class="eyebrow"><span></span> Pro</p>
+        <p class="price-tag">₹{{ price_inr }}</p>
+        <p class="price-sub">one payment · {{ pro_days }} days</p>
+        <ul class="price-list">
+          <li><strong>{{ pro_upload_mb }} MB</strong> per image</li>
+          <li><strong>{{ pro_files }}</strong> images per run</li>
+          <li><strong>{{ rate_limit * 5 if rate_limit else 0 }}</strong> analyses / minute</li>
+          <li>Everything in Free</li>
+          <li>Supports development of an honest tool</li>
+        </ul>
+        {% if upi_configured %}
+        <a class="button primary" href="#pay">Pay ₹{{ price_inr }} with UPI</a>
+        {% elif payment_link %}
+        <a class="button primary" href="{{ payment_link }}" target="_blank" rel="noopener">Pay ₹{{ price_inr }}</a>
+        {% elif stripe_ready %}
+        <button class="button primary" type="button" id="stripe-button">Pay with card</button>
+        {% else %}
+        <a class="button primary" href="{{ support_url }}" target="_blank" rel="noopener">Support the project</a>
+        {% endif %}
+      </article>
+    </section>
+
+    <section class="pay-box" id="pay" aria-labelledby="pay-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow"><span></span> Checkout</p>
+          <h2 id="pay-title">Pay without an account</h2>
+        </div>
+        <p class="section-note">A human sends your key. Usually within a few hours.</p>
+      </div>
+
+      {% if upi_configured %}
+      <div class="pay-grid">
+        <div class="qr-wrap">
+          <img src="/api/billing/upi.svg" width="220" height="220" alt="UPI QR code for ₹{{ price_inr }}">
+          <p class="qr-caption">Scan with GPay, PhonePe, Paytm or any UPI app</p>
+        </div>
+        <div class="pay-copy">
+          <p class="pay-amount">₹{{ price_inr }} <span>to {{ payee_name }}</span></p>
+          <ol class="pay-steps">
+            <li>Scan the QR and pay <strong>₹{{ price_inr }}</strong>.</li>
+            <li>Keep the UPI reference / screenshot.</li>
+            {% if contact_email %}
+            <li>Email the reference to <a href="mailto:{{ contact_email }}?subject=BlurX%20Pro%20payment">{{ contact_email }}</a>.</li>
+            {% else %}
+            <li>Send the reference to the seller through the contact link below.</li>
+            {% endif %}
+            <li>Receive a <code>BLRX1…</code> key and paste it into the workbench.</li>
+          </ol>
+          <p class="pay-note">
+            UPI ID: <code>{{ upi_id }}</code>
+            {% if contact_email %} · <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}
+          </p>
+        </div>
+      </div>
+      {% elif payment_link %}
+      <p class="pay-note">
+        Pay through the seller's payment link, then send the receipt to
+        {% if contact_email %}<a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}the seller{% endif %}
+        to receive your key.
+      </p>
+      <p><a class="button primary" href="{{ payment_link }}" target="_blank" rel="noopener">Open payment link</a></p>
+      {% elif stripe_ready %}
+      <p class="pay-note">Card checkout is handled by Stripe. After payment, claim the key with the email you paid with.</p>
+      {% else %}
+      <p class="pay-note">
+        This instance has no payment method configured yet. The workbench still works on the
+        free tier, and you can support development through
+        <a href="{{ support_url }}" target="_blank" rel="noopener">the support link</a>.
+      </p>
+      {% endif %}
+    </section>
+
+    <section class="pay-box" aria-labelledby="claim-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow"><span></span> Already paid?</p>
+          <h2 id="claim-title">Claim your license</h2>
+        </div>
+      </div>
+      <form class="claim-form" id="claim-form">
+        <label class="field">
+          <span>Email used for the payment</span>
+          <input type="email" id="claim-email" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="field">
+          <span>Access key <small>(only if the instance asks for one)</small></span>
+          <input type="password" id="claim-access" autocomplete="off" placeholder="optional">
+        </label>
+        <button class="button primary" type="submit" id="claim-button">Get my key</button>
+      </form>
+      <p class="pay-note" id="claim-output" hidden></p>
+    </section>
+
+    <p class="pricing-foot">
+      Keys are HMAC-signed tokens verified locally. BlurX never calls a payment
+      processor unless Stripe is explicitly configured. Prices are set by the
+      operator of this instance.
+    </p>
+  </main>
+
+  <footer class="site-footer">
+    <p>{{ disclaimer }}</p>
+    <p class="footer-meta">
+      BlurX v{{ version }} · <a class="footer-link" href="/">workbench</a>
+      {% if support_url %} · <a class="footer-link" href="{{ support_url }}" target="_blank" rel="noopener">support this project</a>{% endif %}
+    </p>
+  </footer>
+
+  <script>
+    (() => {
+      const claimForm = document.getElementById("claim-form");
+      const output = document.getElementById("claim-output");
+      const button = document.getElementById("claim-button");
+
+      function show(message, ok) {
+        output.hidden = false;
+        output.textContent = message;
+        output.classList.toggle("is-error", !ok);
+      }
+
+      claimForm?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const email = document.getElementById("claim-email").value.trim();
+        const access = document.getElementById("claim-access").value.trim();
+        const headers = { "Content-Type": "application/json", Accept: "application/json" };
+        if (access) headers["X-BlurX-Access-Key"] = access;
+        button.disabled = true;
+        try {
+          const response = await fetch("/api/billing/claim", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ email }),
+          });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok) {
+            show(payload?.error?.message || "No license was found for that email.", false);
+            return;
+          }
+          show("Your key: " + payload.license + " — copy it into the Pro license field.", true);
+        } catch (error) {
+          show("Could not reach the server. Try again.", false);
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      const stripeButton = document.getElementById("stripe-button");
+      stripeButton?.addEventListener("click", async () => {
+        const email = window.prompt("Email address for the receipt:");
+        if (!email) return;
+        const response = await fetch("/api/billing/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const payload = await response.json().catch(() => null);
+        if (response.ok && payload?.url) {
+          window.location.href = payload.url;
+        } else {
+          window.alert(payload?.error?.message || "Checkout is not available.");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

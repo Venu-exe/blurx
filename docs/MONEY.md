@@ -25,22 +25,48 @@ web app. No database, no per-user accounts, no domain needed.
 This is the fastest way to get your first rupee/dollar and needs nothing but
 a payment method your customer already trusts.
 
+### Built-in UPI QR (no Stripe, no company, no domain)
+
+The web app can render a real UPI payment QR on `/pricing`. Add four lines to
+`~/.config/blurx/blurx.env` and restart the service:
+
+```
+BLURX_BILLING_UPI_ID=yourname@okhdfcbank
+BLURX_BILLING_PAYEE_NAME=Your Name
+BLURX_BILLING_PRICE_INR=499
+BLURX_BILLING_CONTACT_EMAIL=you@example.com
+```
+
+```bash
+systemctl --user restart blurx
+```
+
+Open `/pricing`: the buyer scans the QR with GPay/PhonePe/Paytm, pays ₹499, and
+sees your contact address. You receive the money directly in your bank account.
+No gateway, no KYC-driven merchant account, no domain.
+
+Then issue the key and store it so the buyer can self-claim:
+
+```bash
+.venv/bin/blurx license create \
+    --email customer@example.com --days 30 --store
+```
+
+`--store` saves the key for that email. The buyer opens `/pricing`, enters the
+same email under **Claim your license**, and copies the `BLRX1…` key into the
+workbench. You can also just send the printed key yourself.
+
 1. Customer pays you by **UPI / bank transfer** (or a PayPal/other link).
-2. You mint a license on your machine:
-
-   ```bash
-   BLURX_DATA_DIR=/var/lib/blurx .venv/bin/blurx license create \
-       --email customer@example.com --days 30
-   ```
-
-   Copy the printed `BLRX1.…` key and send it to the customer.
+2. Mint a license with `--store` (above). Copy the printed key if you prefer to
+   send it manually.
 3. The customer pastes it into the **Pro license** field in the web UI. The
    badge flips to `PRO · 30 DAY(S) LEFT` and their limits increase.
 4. Keep a copy of the key and the payment reference in your own records.
 
 For repeatable monthly billing, use a **payment link** from a processor your
 country supports (Razorpay Payment Links, PayPal.me, Stripe Payment Links,
-Wise). A payment link is a URL — no code, no domain, no webhook.
+Wise) and set `BLURX_BILLING_PAYMENT_LINK`. A payment link is a URL — no code,
+no domain, no webhook.
 
 ## Path 2 — self-serve checkout (Stripe, optional)
 

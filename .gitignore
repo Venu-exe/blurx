@@ -16,6 +16,11 @@ blurx-output/
 demo-output/
 *.log
 
+# Local secrets (access keys, payment settings)
+.env
+.env.*
+!.env.example
+
 # Editor / OS
 .DS_Store
 .idea/

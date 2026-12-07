@@ -1,0 +1,31 @@
+services:
+  blurx:
+    build: .
+    image: blurx:local
+    container_name: blurx
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      BLURX_DATA_DIR: /data
+      BLURX_WEB_HOST: 0.0.0.0
+      BLURX_WEB_TRUST_PROXY: "true"
+      BLURX_LOG_LEVEL: INFO
+      # Put secrets in a .env file next to this file (never commit it):
+      #   BLURX_WEB_ACCESS_KEY=...
+      #   BLURX_BILLING_UPI_ID=name@bank
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - blurx-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8000')+'/healthz').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+
+volumes:
+  blurx-data:

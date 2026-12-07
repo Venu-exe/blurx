@@ -102,3 +102,17 @@ def test_license_create_rejects_bad_email(monkeypatch, tmp_path: Path, capsys):
 
     assert main(["license", "create", "--email", "nope"]) == 2
     assert "email" in capsys.readouterr().err.lower()
+
+
+def test_license_create_store_enables_self_service_claim(monkeypatch, tmp_path, capsys):
+    from blurx.billing import claim_license
+    from blurx.config import load_settings
+
+    monkeypatch.setenv("BLURX_DATA_DIR", str(tmp_path / "data"))
+    assert main(
+        ["license", "create", "--email", "buyer@example.com", "--days", "30", "--store"]
+    ) == 0
+    key = capsys.readouterr().out.strip().splitlines()[0]
+
+    assert claim_license(load_settings(), "buyer@example.com") == key
+    assert claim_license(load_settings(), "other@example.com") is None
