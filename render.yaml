@@ -45,3 +45,15 @@ services:
       # the filesystem does not. Never print or rotate this once keys are sold.
       - key: BLURX_BILLING_LICENSE_SECRET
         generateValue: true
+      # Payment details belong to whoever runs the instance, so Render asks for
+      # them instead of storing them here: a fork must never collect money to
+      # the original author's UPI ID. Leaving them empty keeps the free tier
+      # working and shows only the support link on /pricing.
+      - key: BLURX_BILLING_UPI_ID
+        sync: false
+      - key: BLURX_BILLING_PAYEE_NAME
+        sync: false
+      - key: BLURX_BILLING_CONTACT_EMAIL
+        sync: false
+      - key: BLURX_BILLING_PRICE_INR
+        value: "499"

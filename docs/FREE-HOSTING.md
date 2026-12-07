@@ -24,8 +24,15 @@ free instance-hours per month, so it fits.
    builds the Dockerfile and creates `https://blurx.onrender.com`
    (if the name is taken, Render appends a suffix — update `BLURX_URL` in the
    keepalive workflow to match).
-3. Open the service → **Environment** → copy `BLURX_WEB_ACCESS_KEY`.
-4. Enable the keepalive: the workflow runs on a schedule, but GitHub disables
+3. **Blueprint → Sync** (or the service's **Environment** tab) and fill in the
+   payment values Render asks for: `BLURX_BILLING_UPI_ID` (e.g.
+   `yourname@okhdfcbank`), `BLURX_BILLING_PAYEE_NAME`, and
+   `BLURX_BILLING_CONTACT_EMAIL`. They are prompted rather than committed so a
+   fork cannot collect money to someone else's UPI ID. Without them `/pricing`
+   still works but shows *"no payment method configured"* and no QR.
+4. Copy `BLURX_WEB_ACCESS_KEY` from the same page — that is the key you paste
+   into the workbench and send to buyers.
+5. Enable the keepalive: the workflow runs on a schedule, but GitHub disables
    scheduled workflows in repositories with no activity for 60 days. If the
    pings stop, run it once from the Actions tab to re-arm it.
 
