@@ -4,6 +4,10 @@ opencv-python-headless>=4.8
 pillow>=10.0
 pytesseract>=0.3.10
 flask>=3.0
+segno>=1.6
 
-# Test dependencies
+# Test and development dependencies
 pytest>=8.0
+ruff>=0.6
+mypy>=1.10
+build>=1.2

@@ -4,20 +4,6 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-> ### ▶ Try it live: **<https://blurx.onrender.com/>**
->
-> The free tier needs no account: 10 MB per image, 3 images per run,
-> 20 analyses per minute, every feature included.
->
-> **Pro is paid.** It is a one-time **₹499** payment for **365 days** of higher
-> limits (60 MB per image, 10 images per run, 100 analyses per minute) and is
-> unlocked with a license key. The price, the UPI QR code and the key-claim form
-> are on the page — no account, no subscription, no card:
-> **<https://blurx.onrender.com/pricing>**.
->
-> Running it yourself is free and always will be (MIT): the paid key only raises
-> limits on a hosted instance, it is not required to use the software.
-
 BlurX is a local Python application that makes blurred, compressed, pixelated
 or otherwise damaged text readable, then extracts it with OCR while keeping the
 provenance of every piece of output explicit.
@@ -26,6 +12,10 @@ It is built around one rule: **recovering text means reading information that
 is still present in the pixels.** BlurX enhances visibility, fuses several OCR
 passes, and reconstructs code layout from geometry. It never fills gaps with
 invented characters, and it never presents an AI guess as extracted text.
+
+**Try it live:** <https://blurx.onrender.com/> · **Run it yourself:** MIT, no
+account or paid API. Hosting and the optional Pro tier are documented in
+[`docs/DEPLOY.md`](docs/DEPLOY.md) and [`docs/MONEY.md`](docs/MONEY.md).
 
 ## Demo
 
@@ -47,6 +37,8 @@ indentation, the opaque-redaction warning, and the CLI.
 - **Multi-pass OCR (Tesseract):** several enhanced variants and page
   segmentation modes are read independently, then fused line by line with
   confidence and cross-variant agreement.
+- **Pluggable OCR:** Tesseract is the default. PaddleOCR is an optional extra
+  and can run beside Tesseract; fusion keeps per-engine provenance.
 - **Code-aware output:** language detection from content and filename,
   geometric indentation recovery, conservative Unicode punctuation
   normalisation with a change log, bracket-balance sanity checks, and
@@ -78,6 +70,125 @@ More: [AI guesses tab](docs/media/05-ai-guesses-tab.png) ·
 [plans on the front page](docs/media/09-plans.png) ·
 [pricing and UPI checkout](docs/media/08-pricing.png) ·
 [home screen](docs/media/01-workbench-home.png)
+
+## Quick start
+
+### Requirements
+
+- Python 3.11+
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) with language data
+  (for example `eng`)
+- Linux, macOS or Windows; the project is developed and tested on Linux
+
+Install Tesseract:
+
+```bash
+# Arch Linux
+sudo pacman -S tesseract tesseract-data-eng
+
+# Debian / Ubuntu
+sudo apt install tesseract-ocr tesseract-ocr-eng
+```
+
+### Install
+
+```bash
+cd blurx
+python -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+```
+
+Or, with an existing environment:
+
+```bash
+.venv/bin/pip install -r requirements.txt
+```
+
+The package is PyPI-ready (`python -m build` produces a wheel and an sdist with
+the console script and web assets), but no public release has been published
+yet. Until then, install from a checkout or from a locally built wheel:
+
+```bash
+python -m build
+pip install dist/blurx-1.0.0-py3-none-any.whl
+blurx --version
+```
+
+The `blurx` command and `python -m blurx` are equivalent. Optional extras:
+`.[serve]` for gunicorn, `.[paddle]` for PaddleOCR, `.[media]` for the
+screenshot/video scripts.
+
+### Run it
+
+```bash
+# Check the local stack (Tesseract, languages, OpenCV, writable data dir)
+.venv/bin/blurx doctor
+
+# Analyse one image and write artifacts
+.venv/bin/blurx analyze screenshot.png --out blurx-output
+
+# Analyse a directory recursively, with local keyword suggestions
+.venv/bin/blurx analyze ./shots --recursive --ai heuristic --workers 4
+
+# Machine-readable output (no artifacts)
+.venv/bin/blurx analyze screenshot.png --json --no-artifacts
+
+# Start the local web workbench
+.venv/bin/blurx serve --open
+```
+
+Each analysis writes, in the output directory:
+
+| File | Contents |
+| --- | --- |
+| `<name>.original.png` | EXIF-normalised source pixels |
+| `<name>.enhanced.png` | Readable preview (image processing only) |
+| `<name>.ocr.txt` | Fused OCR text, unmodified |
+| `<name>.code.<ext>` | Code view: OCR + geometry + logged normalisation |
+| `<name>.report.md` | Human-readable report with provenance and evidence map |
+| `<name>.report.json` | Full structured result for automation |
+| `<name>.suggestions.md` | Present only when guesses were produced |
+
+### Optional OCR backends
+
+Tesseract is the default and the only backend in the core install. PaddleOCR is
+an optional extra; nothing heavy is installed unless you ask for it:
+
+```bash
+.venv/bin/pip install -e ".[paddle]"
+
+# Use PaddleOCR alone, or both and let fusion compare them
+.venv/bin/blurx analyze screenshot.png --ocr-backends paddle
+.venv/bin/blurx analyze screenshot.png --ocr-backends tesseract,paddle
+```
+
+The same choice can live in `blurx.toml`:
+
+```toml
+[ocr]
+backends = ["tesseract", "paddle"]
+paddle_lang = "en"
+```
+
+Fused lines keep per-backend provenance: the result records which engine
+produced each pass, which engine won fusion for each line, and an `engines`
+summary. PaddleOCR may download model weights on first use, so it is not fully
+offline until those weights are cached.
+
+## Honest limits
+
+- Text behind opaque redaction, cropping or destructive pixelation is gone.
+  BlurX detects likely redaction bars and warns; it does not reconstruct them.
+- Tesseract confidence is a relative score, not a calibrated probability.
+- Very low-resolution glyphs are inherently ambiguous. BlurX reports low
+  confidence rather than guessing.
+- Indentation is estimated from word positions and can be off by a space.
+- Deskew corrects small in-plane rotations only. Strong perspective, page
+  curvature or 3-D warping is not unwarped and will hurt accuracy.
+- AI suggestions are predictions. They require independent verification.
+- Suspected code-symbol confusions are flagged for review, not rewritten. Any
+  Unicode punctuation normalisation is listed in the report with its original
+  and replacement characters.
 
 ## Measured accuracy
 
@@ -113,125 +224,24 @@ quoting numbers:
 The complete per-run output (including references, hypotheses and settings) is
 in [`benchmarks/results.json`](benchmarks/results.json).
 
-## Honest limits
+## How the pipeline keeps provenance separate
 
-- Text behind opaque redaction, cropping or destructive pixelation is gone.
-  BlurX detects likely redaction bars and warns; it does not reconstruct them.
-- Tesseract confidence is a relative score, not a calibrated probability.
-- Very low-resolution glyphs are inherently ambiguous. BlurX reports low
-  confidence rather than guessing.
-- Indentation is estimated from word positions and can be off by a space.
-- Deskew corrects small in-plane rotations only. Strong perspective, page
-  curvature or 3-D warping is not unwarped and will hurt accuracy.
-- AI suggestions are predictions. They require independent verification.
-
-## Requirements
-
-- Python 3.11+
-- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) with language data
-  (for example `eng`)
-- Linux, macOS or Windows; the project is developed and tested on Linux
-
-Install Tesseract:
-
-```bash
-# Arch Linux
-sudo pacman -S tesseract tesseract-data-eng
-
-# Debian / Ubuntu
-sudo apt install tesseract-ocr tesseract-ocr-eng
+```
+bytes ──► validation ──► enhancement variants ──► multi-pass OCR
+                                                     │
+                                                     ▼
+                                            line fusion (confidence + agreement)
+                                                     │
+                          ┌──────────────────────────┼──────────────────────────┐
+                          ▼                          ▼                          ▼
+                   raw OCR text                 code view                  AI suggestions
+                 source: "ocr"          source: "ocr+layout_geometry"   source: "ai_prediction"
 ```
 
-## Install
-
-```bash
-cd blurx
-python -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-```
-
-Or, with an existing environment:
-
-```bash
-.venv/bin/pip install -r requirements.txt
-```
-
-The package is PyPI-ready (`python -m build` produces a wheel and an sdist with
-the console script and web assets), but no public release has been published
-yet. Until then, install from a checkout or from a locally built wheel:
-
-```bash
-python -m build
-pip install dist/blurx-1.0.0-py3-none-any.whl
-blurx --version
-```
-
-The `blurx` command and `python -m blurx` are equivalent. Optional extras:
-`.[serve]` for gunicorn, `.[paddle]` for PaddleOCR, `.[media]` for the
-screenshot/video scripts.
-
-## Quick start
-
-```bash
-# Check the local stack (Tesseract, languages, OpenCV, writable data dir)
-.venv/bin/blurx doctor
-
-# Analyse one image and write artifacts
-.venv/bin/blurx analyze screenshot.png --out blurx-output
-
-# Analyse a directory recursively, with local keyword suggestions
-.venv/bin/blurx analyze ./shots --recursive --ai heuristic --workers 4
-
-# Machine-readable output (no artifacts)
-.venv/bin/blurx analyze screenshot.png --json --no-artifacts
-
-# Start the local web workbench
-.venv/bin/blurx serve --open
-
-# Mint a Pro license for a customer (manual sales)
-.venv/bin/blurx license create --email customer@example.com --days 30
-```
-
-`python -m blurx ...` works as an alternative to the console script.
-
-### Optional OCR backends
-
-Tesseract is the default and the only backend in the core install. PaddleOCR is
-an optional extra; nothing heavy is installed unless you ask for it:
-
-```bash
-.venv/bin/pip install -e ".[paddle]"
-
-# Use PaddleOCR alone, or both and let fusion compare them
-.venv/bin/blurx analyze screenshot.png --ocr-backends paddle
-.venv/bin/blurx analyze screenshot.png --ocr-backends tesseract,paddle
-```
-
-The same choice can live in `blurx.toml`:
-
-```toml
-[ocr]
-backends = ["tesseract", "paddle"]
-paddle_lang = "en"
-```
-
-Fused lines keep per-backend provenance: the result records which engine
-produced each pass, which engine won fusion for each line, and an `engines`
-summary. PaddleOCR may download model weights on first use, so it is not fully
-offline until those weights are cached. Tesseract remains the default for a
-plain `pip install blurx`.
-
-Each analysis writes, in the output directory:
-
-| File | Contents |
-| --- | --- |
-| `<name>.original.png` | EXIF-normalised source pixels |
-| `<name>.enhanced.png` | Readable preview (image processing only) |
-| `<name>.ocr.txt` | Fused OCR text, unmodified |
-| `<name>.code.<ext>` | Code view: OCR + geometry + logged normalisation |
-| `<name>.report.md` | Human-readable report with provenance and evidence map |
-| `<name>.report.json` | Full structured result for automation |
-| `<name>.suggestions.md` | Present only when guesses were produced |
+- `ocr.text` is exactly what OCR produced (fused across passes).
+- `code.text` adds geometric indentation and logged punctuation normalisation.
+- `suggestions.suggestions[*]` are guesses with `applied: false`.
+- `provenance` and `limitations` explain each stage in every report.
 
 ## Web interface
 
@@ -264,92 +274,8 @@ API summary:
 | `GET` | `/media/<id>/original.png` | Source image |
 | `GET` | `/media/<id>/enhanced.png` | Enhanced preview |
 
-## Running it online 24/7
-
-No domain required — every option gives you a free HTTPS URL.
-
-**From this machine, with no account (already scripted):**
-
-```bash
-./deploy/install-user-services.sh   # starts gunicorn + a Cloudflare HTTPS tunnel
-./deploy/show-url.sh                # prints https://<random>.trycloudflare.com
-```
-
-The services restart automatically and start at boot (`loginctl enable-linger`).
-They keep running while the machine is powered on; see
-[`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md) for the honest caveats (the
-quick-tunnel URL changes after a restart, and a sleeping laptop is offline).
-
-**A permanent name and real 24/7, still no domain —** a free Oracle Cloud
-Always Free VM plus a free DuckDNS name gives `https://blurx.duckdns.org` with
-a real Let's Encrypt certificate:
-
-```bash
-ssh ubuntu@<vm-ip>            # Always Free Ampere A1, Ubuntu 24.04
-git clone https://github.com/Venu-exe/blurx.git && cd blurx
-sudo ./deploy/provision-vm.sh   # prompts for the DuckDNS token and UPI details
-```
-
-That script installs tesseract, Python, Caddy and two systemd services, renews
-the DNS record every 5 minutes, and prints your access key. [`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md)
-covers the two firewall layers and the fallbacks (ngrok static domain,
-`sslip.io` if you would rather skip DuckDNS).
-
-**Managed hosts:**
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Venu-exe/blurx)
-
-Render's free plan needs no card: that button signs you in with GitHub, reads
-`render.yaml` and builds this repository. The free instance sleeps after 15
-minutes idle, and the bundled `keepalive` workflow pings `/healthz` every 10
-minutes to keep it awake inside the 750 free hours per month.
-
-```bash
-# Fly.io
-fly launch --no-deploy --copy-config
-fly volumes create blurx_data --size 1
-fly secrets set BLURX_WEB_ACCESS_KEY="a-long-random-string"
-fly deploy
-
-# Any Docker host
-docker compose up -d --build
-```
-
-The repository ships `Dockerfile`, `docker-compose.yml`, `render.yaml`,
-`fly.toml`, `Procfile`, systemd units and a production WSGI entry point
-(`blurx.web.wsgi:app` behind gunicorn). Set `BLURX_WEB_ACCESS_KEY` to keep a
-public URL private, and `PORT` / `BLURX_DATA_DIR` to match your host. Full
-walkthrough: [`docs/DEPLOY.md`](docs/DEPLOY.md).
-
-## Making money from it
-
-BlurX has two built-in tiers: a free tier and a **Pro license** that raises
-upload limits and the rate limit. Licenses are signed tokens — no database, no
-subscription service.
-
-![The plans band on the front page, with a live UPI QR code](docs/media/09-plans.png)
-
-![The dedicated pricing page](docs/media/08-pricing.png)
-
-The `/pricing` page can take payments **without Stripe, a company or a domain**
-by showing a UPI QR code:
-
-```bash
-# ~/.config/blurx/blurx.env
-BLURX_BILLING_UPI_ID=yourname@okhdfcbank
-BLURX_BILLING_PAYEE_NAME=Your Name
-BLURX_BILLING_PRICE_INR=499
-BLURX_BILLING_CONTACT_EMAIL=you@example.com
-```
-
-```bash
-systemctl --user restart blurx          # pricing page now shows the QR
-.venv/bin/blurx license create --email customer@example.com --days 30 --store
-```
-
-`--store` lets the buyer claim the key on `/pricing` with the email they paid
-with. Stripe Checkout is optional. Full plan, pricing and cost table:
-[`docs/MONEY.md`](docs/MONEY.md).
+To put the workbench on the internet, see [`docs/DEPLOY.md`](docs/DEPLOY.md)
+and [`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md).
 
 ## Configuration
 
@@ -371,77 +297,34 @@ Every value is validated at startup. Unknown options fail with an actionable
 message instead of being ignored. The full resolved settings used for a run are
 embedded in its JSON report.
 
-## How the pipeline keeps provenance separate
+## Documentation
 
-```
-bytes ──► validation ──► enhancement variants ──► multi-pass OCR
-                                                     │
-                                                     ▼
-                                            line fusion (confidence + agreement)
-                                                     │
-                          ┌──────────────────────────┼──────────────────────────┐
-                          ▼                          ▼                          ▼
-                   raw OCR text                 code view                  AI suggestions
-                 source: "ocr"          source: "ocr+layout_geometry"   source: "ai_prediction"
-```
-
-- `ocr.text` is exactly what OCR produced (fused across passes).
-- `code.text` adds geometric indentation and logged punctuation normalisation.
-- `suggestions.suggestions[*]` are guesses with `applied: false`.
-- `provenance` and `limitations` explain each stage in every report.
+| Document | Contents |
+| --- | --- |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Deploy to Render, Fly.io, a VPS or Docker |
+| [`docs/FREE-HOSTING.md`](docs/FREE-HOSTING.md) | Free 24/7 hosting options and caveats |
+| [`docs/MONEY.md`](docs/MONEY.md) | MIT licence, the optional Pro tier and pricing |
+| [`docs/PRIVACY.md`](docs/PRIVACY.md) | What is stored, for how long, and how it is deleted |
+| [`SECURITY.md`](SECURITY.md) | Threat model and hardening checklist |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development setup, checks and contribution rules |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history |
 
 ## Development
 
 ```bash
 .venv/bin/python -m pytest            # full unit + integration suite
 .venv/bin/python -m pytest -q tests/test_pipeline.py
+.venv/bin/ruff check .
+.venv/bin/mypy
 .venv/bin/python scripts/make_samples.py
 .venv/bin/python scripts/demo.py --ai heuristic --out demo-output
 ```
 
 `scripts/demo.py` analyses the bundled samples with the same pipeline as the
 CLI and web app, prints confidence/language/warnings, and can write artifacts.
-
-### Regenerating the README media
-
-The demo video and screenshots are real captures of the running app, so they
-can be regenerated after any UI change:
-
-```bash
-pip install -e ".[media]"                       # selenium
-.venv/bin/blurx serve --port 8232 &             # the app must be running
-.venv/bin/python scripts/capture_media.py       # screenshots + video frames
-.venv/bin/python scripts/build_media.py         # docs/media/*.mp4 and *.gif
-BLURX_MEDIA_URL=http://127.0.0.1:8232 \
-  .venv/bin/python scripts/capture_pricing.py   # docs/media/08-pricing.png
-```
-
-Tests use synthetic images rendered with a real monospace font, so they cover
-clean text, blur, noise, pixelation, documents, opaque redaction, the web API,
-the CLI, configuration precedence, report rendering and the suggestion
-validators.
-
-Project layout:
-
-```
-blurx/
-  blurx/
-    config.py            validated TOML/env settings
-    io_utils.py          hardened image loading and safe names
-    preprocessing.py     deterministic OpenCV variants
-    fusion.py            confidence-aware line fusion
-    ocr/                 Tesseract adapter and OCR data model
-    code_analysis.py     language detection, layout, normalisation
-    reconstruction/      disabled/heuristic/Ollama providers + validators
-    redaction.py         opaque-region warning heuristic
-    pipeline.py          orchestration and the result schema
-    reporting.py         JSON/Markdown/artifact export
-    cli.py               analyze, batch, serve, doctor, version
-    web/                 Flask API, templates, static assets, samples
-  tests/                 unit and integration tests
-  scripts/               sample generator
-```
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the media-regeneration workflow and
+the project layout.
 
 ## License
 
-MIT.
+MIT. See [`LICENSE`](LICENSE).
