@@ -79,6 +79,40 @@ More: [AI guesses tab](docs/media/05-ai-guesses-tab.png) ·
 [pricing and UPI checkout](docs/media/08-pricing.png) ·
 [home screen](docs/media/01-workbench-home.png)
 
+## Measured accuracy
+
+`scripts/benchmark.py` renders one synthetic code sample and one synthetic prose
+sample in DejaVu Sans Mono (28 px), applies one degradation at a time, runs the
+public pipeline, and measures character/word error rate against the exact text
+that was rendered. These are the results from a run on Linux with Python 3.14.10
+and Tesseract 5.5.4, default preprocessing (7 variants) and PSM modes 6 and 3:
+
+| Degradation | Level | Code CER | Code WER | Prose CER | Prose WER |
+| --- | --- | ---: | ---: | ---: | ---: |
+| none | clean | 0.0% | 0.0% | 0.0% | 0.0% |
+| Gaussian blur | sigma 0.6 | 0.0% | 0.0% | 0.0% | 0.0% |
+| Gaussian blur | sigma 1.2 | 0.0% | 0.0% | 0.0% | 0.0% |
+| Gaussian blur | sigma 2.0 | 2.4% | 16.0% | 0.0% | 0.0% |
+| Pixelation | block 2 | 0.0% | 0.0% | 0.0% | 0.0% |
+| Pixelation | block 4 | 9.2% | 52.0% | 4.7% | 25.8% |
+| Pixelation | block 8 | 83.5% | 248.0% | 92.8% | 100.0% |
+| JPEG | quality 30 | 0.5% | 4.0% | 0.0% | 0.0% |
+| JPEG | quality 15 | 0.5% | 4.0% | 0.0% | 0.0% |
+| JPEG | quality 5 | 0.0% | 0.0% | 0.0% | 0.0% |
+
+WER can exceed 100% when OCR inserts extra words. These results are a
+controlled synthetic measurement, not a general accuracy claim: one font, one
+image per condition, English only. Real screenshots, other fonts, unusual
+symbols and mixed layouts will differ. Re-run it on your own corpus before
+quoting numbers:
+
+```bash
+.venv/bin/python scripts/benchmark.py
+```
+
+The complete per-run output (including references, hypotheses and settings) is
+in [`benchmarks/results.json`](benchmarks/results.json).
+
 ## Honest limits
 
 - Text behind opaque redaction, cropping or destructive pixelation is gone.
