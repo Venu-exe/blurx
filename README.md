@@ -156,6 +156,20 @@ Or, with an existing environment:
 .venv/bin/pip install -r requirements.txt
 ```
 
+The package is PyPI-ready (`python -m build` produces a wheel and an sdist with
+the console script and web assets), but no public release has been published
+yet. Until then, install from a checkout or from a locally built wheel:
+
+```bash
+python -m build
+pip install dist/blurx-1.0.0-py3-none-any.whl
+blurx --version
+```
+
+The `blurx` command and `python -m blurx` are equivalent. Optional extras:
+`.[serve]` for gunicorn, `.[paddle]` for PaddleOCR, `.[media]` for the
+screenshot/video scripts.
+
 ## Quick start
 
 ```bash

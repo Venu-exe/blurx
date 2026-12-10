@@ -34,7 +34,7 @@ class BBox:
     def bottom(self) -> float:
         return self.y + self.height
 
-    def vertical_overlap(self, other: "BBox") -> float:
+    def vertical_overlap(self, other: BBox) -> float:
         """Overlap along the reading axis as a fraction of the shorter line."""
         top = max(self.y, other.y)
         bottom = min(self.bottom, other.bottom)
@@ -44,10 +44,10 @@ class BBox:
 
     def to_pixels(self, width: int, height: int) -> dict[str, int]:
         return {
-            "x": int(round(self.x * width)),
-            "y": int(round(self.y * height)),
-            "w": int(round(self.width * width)),
-            "h": int(round(self.height * height)),
+            "x": round(self.x * width),
+            "y": round(self.y * height),
+            "w": round(self.width * width),
+            "h": round(self.height * height),
         }
 
     def as_tuple(self) -> tuple[float, float, float, float]:
@@ -145,6 +145,6 @@ class OcrEngine(ABC):
         return ""
 
     @abstractmethod
-    def run(self, image: "np.ndarray", variant: str, psm: int) -> OcrPass:
+    def run(self, image: np.ndarray, variant: str, psm: int) -> OcrPass:
         """Read one image variant and return a pass tagged with this engine."""
         raise NotImplementedError

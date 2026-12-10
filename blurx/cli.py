@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .config import AppSettings, find_config_path, is_local_host, load_settings
 from .errors import BlurXError, ConfigurationError
-from .io_utils import SUPPORTED_EXTENSIONS, format_bytes
+from .io_utils import SUPPORTED_EXTENSIONS
 from .logging_setup import configure_logging, get_logger
 from .ocr import backend_statuses
 from .ocr.tesseract_engine import installation_report
@@ -160,10 +160,11 @@ def cmd_analyze(args, settings: AppSettings) -> int:
     for path, result, elapsed in outcomes:
         target = None
         if not args.no_artifacts:
-            if len(files) == 1:
-                target = out_dir
-            else:
-                target = _unique_directory(out_dir, path.stem)
+            target = (
+                out_dir
+                if len(files) == 1
+                else _unique_directory(out_dir, path.stem)
+            )
             try:
                 write_artifacts(result, target)
             except OSError as exc:
@@ -327,7 +328,7 @@ def cmd_doctor(args, settings: AppSettings) -> int:
         writable = False
         write_error = str(exc)
 
-    payload = {
+    payload: dict[str, Any] = {
         "blurx": __version__,
         "python": sys.version.split()[0],
         "config_file": str(find_config_path(args.config) or ""),

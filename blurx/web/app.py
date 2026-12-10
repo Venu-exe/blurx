@@ -13,7 +13,7 @@ import shutil
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from flask import (
@@ -46,9 +46,9 @@ from ..billing import (
     verify_webhook_signature,
 )
 from ..config import (
-    AppSettings,
     DISCLAIMER,
     SUPPORTED_EXTENSIONS,
+    AppSettings,
     is_local_host,
     load_settings,
 )
@@ -65,7 +65,7 @@ from ..logging_setup import configure_logging, get_logger, job_id_var
 from ..ocr.tesseract_engine import installation_report
 from ..pipeline import BlurXPipeline
 from ..reconstruction import provider_statuses
-from ..reporting import artifact_contents, render_markdown
+from ..reporting import artifact_contents
 
 logger = get_logger("web")
 
@@ -112,9 +112,7 @@ def _path_is_public(path: str) -> bool:
         return True
     if path.startswith("/static/"):
         return True
-    if path == "/api/billing/webhook":
-        return True
-    return False
+    return path == "/api/billing/webhook"
 
 
 def _rate_limited(ip: str, limit: int) -> bool:
@@ -166,7 +164,7 @@ def create_app(settings: AppSettings | None = None) -> Flask:
     )
     if settings.web.trust_proxy:
         # One reverse proxy (cloudflared, nginx, Caddy) sits in front of the app.
-        app.wsgi_app = ProxyFix(
+        app.wsgi_app = ProxyFix(  # type: ignore[method-assign]
             app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1
         )
     # The transport limit is the absolute cap; the per-tier limits are enforced
@@ -518,7 +516,7 @@ def create_app(settings: AppSettings | None = None) -> Flask:
                         "error": exc.to_dict(),
                     }
                 )
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception:  # pragma: no cover - defensive
                 logger.exception("Unexpected analysis failure for %s", filename)
                 shutil.rmtree(job_dir, ignore_errors=True)
                 items.append(
@@ -716,7 +714,7 @@ def _persist_job(job_dir: Path, result) -> None:
     meta = {
         "job_id": result.job_id,
         "filename": result.filename,
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "blurx_version": __version__,
     }
     (job_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")

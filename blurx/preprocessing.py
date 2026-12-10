@@ -128,7 +128,7 @@ def upscale(gray: np.ndarray, factor: float, max_dimension: int) -> tuple[np.nda
         return gray, 1.0
     resized = cv2.resize(
         gray,
-        (max(1, int(round(width * effective))), max(1, int(round(height * effective)))),
+        (max(1, round(width * effective)), max(1, round(height * effective))),
         interpolation=cv2.INTER_CUBIC,
     )
     return resized, effective
@@ -158,7 +158,7 @@ def binarize_otsu(gray: np.ndarray) -> np.ndarray:
 
 def motion_blur_kernel(size: int = 9, angle: float = 0.0) -> np.ndarray:
     size = max(3, int(size) | 1)
-    kernel = np.zeros((size, size), dtype=np.float32)
+    kernel: np.ndarray = np.zeros((size, size), dtype=np.float32)
     center = size // 2
     kernel[center, :] = 1.0
     rotation = cv2.getRotationMatrix2D((center, center), angle, 1.0)

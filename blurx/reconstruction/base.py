@@ -186,7 +186,7 @@ def build_suggestion(
     replacements: list[Replacement] = []
     pieces: list[str] = []
     cursor = 0
-    for span, value in zip(spans, values):
+    for span, value in zip(spans, values, strict=False):
         if span.start < cursor or span.end > len(line):
             return None
         if line[span.start:span.end] != span.token:

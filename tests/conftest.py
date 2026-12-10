@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import shutil
 from pathlib import Path
 
 import cv2
@@ -73,7 +72,7 @@ def render_text_image(
         for line in lines:
             box = draw.textbbox((0, 0), line or " ", font=font)
             widths.append(box[2] - box[0])
-        width = max(widths + [120]) + padding * 2
+        width = max([*widths, 120]) + padding * 2
         height = max(40, len(lines) * (font_size + line_gap)) + padding * 2
         size = (width, height)
 

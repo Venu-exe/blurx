@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .config import AppSettings, BillingSettings
+from .config import AppSettings
 from .errors import ProviderError, RequestValidationError
 from .logging_setup import get_logger
 
@@ -327,7 +327,7 @@ def verify_webhook_signature(
         return False
     expected = hmac.new(
         webhook_secret.encode("utf-8"),
-        f"{timestamp}.".encode("utf-8") + payload,
+        f"{timestamp}.".encode() + payload,
         hashlib.sha256,
     ).hexdigest()
     return any(hmac.compare_digest(expected, candidate) for candidate in signatures)
@@ -399,7 +399,7 @@ def upi_qr_svg(settings: AppSettings) -> str:
     to a clear error instead of shipping a broken image.
     """
     try:
-        import segno  # type: ignore import-not-found
+        import segno
     except ImportError as exc:  # pragma: no cover - depends on install extra
         raise ProviderError(
             "QR generation is unavailable on this server.",

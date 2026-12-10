@@ -25,10 +25,10 @@ import platform
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -37,7 +37,7 @@ if str(ROOT) not in sys.path:
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 
 from blurx import __version__  # noqa: E402
-from blurx.config import AppSettings, PreprocessSettings, OCRSettings  # noqa: E402
+from blurx.config import AppSettings, OCRSettings, PreprocessSettings  # noqa: E402
 from blurx.pipeline import BlurXPipeline  # noqa: E402
 
 MONO_CANDIDATES = [
@@ -90,7 +90,7 @@ def render(text: str, *, font_size: int = 28, padding: int = 34) -> Image.Image:
     for line in lines:
         box = draw.textbbox((0, 0), line or " ", font=font)
         widths.append(box[2] - box[0])
-    width = max(widths + [120]) + padding * 2
+    width = max([*widths, 120]) + padding * 2
     height = len(lines) * (font_size + 16) + padding * 2
     image = Image.new("RGB", (width, height), "white")
     draw = ImageDraw.Draw(image)
@@ -326,7 +326,7 @@ def run_benchmark(
         "languages": list(settings.ocr.languages),
     }
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "settings": snapshot,
         "methodology": {
             "samples": "one synthetic code sample and one synthetic prose sample",

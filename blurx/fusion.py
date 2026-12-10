@@ -152,11 +152,11 @@ def fuse_passes(passes: list[OcrPass], settings: FusionSettings) -> FusedPage:
     total_chars = 0
     weighted = 0.0
     total_support = 0.0
-    for line in fused_lines:
-        length = max(1, len(line.text))
-        weighted += line.confidence * length
+    for fused_line in fused_lines:
+        length = max(1, len(fused_line.text))
+        weighted += fused_line.confidence * length
         total_chars += length
-        total_support += line.support
+        total_support += fused_line.support
 
     mean_confidence = weighted / total_chars if total_chars else 0.0
     agreement = (total_support / len(fused_lines) / len(usable)) if fused_lines else 0.0

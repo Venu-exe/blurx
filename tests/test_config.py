@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from blurx.config import (
-    AppSettings,
     AISettings,
+    AppSettings,
     BillingSettings,
     CodeSettings,
     OCRSettings,

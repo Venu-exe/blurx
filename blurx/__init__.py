@@ -8,4 +8,4 @@ from __future__ import annotations
 
 from .version import TAGLINE, TOOL_NAME, __version__
 
-__all__ = ["TOOL_NAME", "TAGLINE", "__version__"]
+__all__ = ["TAGLINE", "TOOL_NAME", "__version__"]

@@ -19,7 +19,7 @@ import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ from .code_analysis import build_code_view
 from .config import DISCLAIMER, AppSettings, OCRSettings
 from .errors import BlurXError, OcrError, OcrUnavailableError, ProviderError
 from .fusion import fuse_passes
-from .io_utils import LoadedImage, encode_png, load_image_bytes, load_image_path
+from .io_utils import LoadedImage, encode_png, load_image_bytes
 from .logging_setup import get_logger, job_id_var
 from .ocr import create_engine
 from .ocr.base import OcrEngine, OcrPass
@@ -270,7 +270,7 @@ class BlurXPipeline:
             height, width = loaded.array.shape[:2]
             result = PipelineResult(
                 job_id=job,
-                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                created_at=datetime.now(UTC).isoformat(timespec="seconds"),
                 mode=resolved_mode,
                 file={
                     **loaded.meta.to_dict(),
@@ -495,7 +495,7 @@ class BlurXPipeline:
         for message in loaded.warnings:
             add("input_warning", message, "info")
 
-        for region in opaque_regions:
+        for _ in opaque_regions:
             add(
                 "possible_opaque_redaction",
                 "A large opaque region was detected. Content beneath an opaque redaction "

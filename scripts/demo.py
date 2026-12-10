@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from blurx.config import AppSettings, AISettings  # noqa: E402
+from blurx.config import AISettings, AppSettings  # noqa: E402
 from blurx.pipeline import BlurXPipeline  # noqa: E402
 from blurx.reporting import write_artifacts  # noqa: E402
 

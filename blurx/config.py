@@ -17,7 +17,7 @@ import os
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, get_args, get_origin, get_type_hints
+from typing import Any, cast, get_args, get_origin, get_type_hints
 
 from .errors import ConfigurationError
 
@@ -273,11 +273,12 @@ class BillingSettings:
             raise ConfigurationError("billing.currency must be a three-letter code, e.g. usd")
         if not self.support_url.startswith(("http://", "https://")):
             raise ConfigurationError("billing.support_url must start with http:// or https://")
-        if self.upi_id:
-            if "@" not in self.upi_id or len(self.upi_id) > 120 or " " in self.upi_id:
-                raise ConfigurationError(
-                    "billing.upi_id must look like 'name@bank' (no spaces)"
-                )
+        if self.upi_id and (
+            "@" not in self.upi_id or len(self.upi_id) > 120 or " " in self.upi_id
+        ):
+            raise ConfigurationError(
+                "billing.upi_id must look like 'name@bank' (no spaces)"
+            )
         if not 0 <= self.price_inr <= 1_000_000:
             raise ConfigurationError("billing.price_inr must be between 0 and 1000000")
         if self.payment_link and not self.payment_link.startswith(("http://", "https://")):
@@ -505,7 +506,7 @@ def _apply_env(settings: AppSettings) -> AppSettings:
                 section_updates.setdefault("port", int(platform_port))
         if section_updates:
             try:
-                updates[root_field.name] = replace(value, **section_updates)
+                updates[root_field.name] = replace(cast(Any, value), **section_updates)
             except ConfigurationError:
                 raise
             except Exception as exc:

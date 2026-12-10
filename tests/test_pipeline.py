@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 
 import pytest
 
-from blurx.config import AppSettings, AISettings, OCRSettings, PreprocessSettings
 from blurx.errors import BlurXError, InvalidImageError
-from blurx.pipeline import BlurXPipeline
 from blurx.io_utils import load_image_bytes
 from tests.conftest import render_text_image
 

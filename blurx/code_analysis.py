@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from statistics import median
 
 from .config import CodeSettings
@@ -421,7 +421,7 @@ def detect_language(text: str, filename: str = "") -> LanguageGuess:
     confidence = min(0.97, confidence)
     reasons = evidence.get(best_language, [])[:4]
     if extension_language and extension_language != best_language:
-        reasons = [f"content resembles {best_language} (extension suggests {extension_language})"] + reasons
+        reasons = [f"content resembles {best_language} (extension suggests {extension_language})", *reasons]
     return LanguageGuess(best_language, round(confidence, 3), tuple(reasons))
 
 
@@ -1034,8 +1034,8 @@ def build_code_view(
         indent = 0
         if apply_layout and text.strip():
             raw_indent = (line.bbox.x - baseline_x) / char_width
-            indent = max(0, min(settings.max_indent, int(round(raw_indent))))
-            nearest = int(round(indent / settings.indent_width)) * settings.indent_width
+            indent = max(0, min(settings.max_indent, round(raw_indent)))
+            nearest = round(indent / settings.indent_width) * settings.indent_width
             if abs(indent - nearest) <= 1:
                 indent = nearest
         indents.append(indent)
@@ -1052,9 +1052,9 @@ def build_code_view(
         counts: dict[tuple[str, str], Counter] = {}
         lines_by_pair: dict[tuple[str, str], set[int]] = {}
         output_lines: list[str] = []
-        for line_index, line in enumerate(text.splitlines()):
+        for line_index, rendered in enumerate(text.splitlines()):
             rebuilt: list[str] = []
-            for character in line:
+            for character in rendered:
                 replacement = UNICODE_PUNCTUATION.get(character)
                 if replacement is None:
                     rebuilt.append(character)

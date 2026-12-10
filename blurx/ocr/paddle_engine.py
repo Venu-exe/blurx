@@ -34,7 +34,7 @@ logger = get_logger("ocr.paddle")
 def _load_paddleocr():
     """Import PaddleOCR lazily so the core install stays light."""
     try:
-        from paddleocr import PaddleOCR  # type: ignore import-not-found
+        from paddleocr import PaddleOCR
     except ImportError as exc:  # pragma: no cover - depends on install extra
         raise OcrUnavailableError(
             "PaddleOCR is not installed.",
@@ -48,7 +48,7 @@ def _load_paddleocr():
 
 def paddle_version() -> str:
     try:
-        import paddleocr  # type: ignore import-not-found
+        import paddleocr
 
         return str(getattr(paddleocr, "__version__", ""))
     except ImportError:  # pragma: no cover - depends on install extra

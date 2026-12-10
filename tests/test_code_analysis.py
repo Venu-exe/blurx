@@ -242,7 +242,7 @@ def test_bracket_balance_reports_mismatches():
 
 
 def test_code_extension_mapping_is_complete():
-    for language, extension in CODE_EXTENSIONS.items():
+    for extension in CODE_EXTENSIONS.values():
         assert extension.startswith(".")
     assert CODE_EXTENSIONS["python"] == ".py"
     assert CODE_EXTENSIONS["text"] == ".txt"

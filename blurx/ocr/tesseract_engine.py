@@ -10,7 +10,9 @@ from __future__ import annotations
 import shutil
 import time
 from functools import lru_cache
+from itertools import pairwise
 from statistics import median
+from typing import Any
 
 import numpy as np
 import pytesseract
@@ -42,10 +44,10 @@ def _configure_binary(command: str | None) -> None:
         pytesseract.pytesseract.tesseract_cmd = command
 
 
-def installation_report(command: str | None = None) -> dict[str, object]:
+def installation_report(command: str | None = None) -> dict[str, Any]:
     binary = command or pytesseract.pytesseract.tesseract_cmd or "tesseract"
     resolved = shutil.which(binary)
-    report: dict[str, object] = {
+    report: dict[str, Any] = {
         "available": False,
         "binary": binary,
         "resolved": resolved or "",
@@ -109,7 +111,7 @@ def _join_words(words: list[OcrWord]) -> str:
     char_width = median(widths) if widths else 0.01
     char_width = max(char_width, 1e-4)
     pieces = [words[0].text]
-    for previous, current in zip(words, words[1:]):
+    for previous, current in pairwise(words):
         gap = current.bbox.x - previous.bbox.right
         # Ink gaps are wider than the advance width because a punctuation glyph
         # (for example a comma) leaves empty space inside its own cell. A single
@@ -120,7 +122,7 @@ def _join_words(words: list[OcrWord]) -> str:
         elif gap < 2.6 * char_width:
             separator = " "
         else:
-            spaces = max(2, int(round(gap / char_width)) - 1)
+            spaces = max(2, round(gap / char_width) - 1)
             separator = " " * min(12, spaces)
         pieces.append(separator)
         pieces.append(current.text)

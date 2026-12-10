@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__all__ = ["__version__", "TOOL_NAME", "TAGLINE"]
+__all__ = ["TAGLINE", "TOOL_NAME", "__version__"]
 
 __version__ = "1.0.0"
 TOOL_NAME = "BlurX"

@@ -13,7 +13,6 @@ Usage:
 
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import subprocess
@@ -91,7 +90,6 @@ def terminal_frame(lines: list[str], index: int, title: str = "") -> Path:
     image = Image.new("RGB", (WIDTH, HEIGHT), (9, 13, 19))
     draw = ImageDraw.Draw(image)
     mono = font(MONO, 21)
-    small = font(MONO, 16)
     y = 70
     if title:
         draw.text((70, 38), title, font=font(SANS_BOLD, 26), fill=(94, 234, 212))
@@ -167,7 +165,7 @@ def main() -> int:
         # 2. Workbench with a sample selected
         scroll_to(driver, 430)
         time.sleep(0.5)
-        chip = wait.until(
+        wait.until(
             EC.element_to_be_clickable(
                 (By.XPATH, "//button[contains(@class,'sample-chip')][contains(.,'Blurred')]")
             )
@@ -259,7 +257,7 @@ def main() -> int:
 
         print("capturing terminal output…")
         doctor = run_command([sys.executable, "-m", "blurx", "doctor"])
-        terminal_frame(["$ blurx doctor", ""] + doctor[:18], 9001, "blurx doctor")
+        terminal_frame(["$ blurx doctor", "", *doctor[:18]], 9001, "blurx doctor")
 
         analyse = run_command(
             [
@@ -273,7 +271,7 @@ def main() -> int:
             ]
         )
         terminal_frame(
-            ["$ blurx analyze screenshot.png --out blurx-output", ""] + analyse[:16],
+            ["$ blurx analyze screenshot.png --out blurx-output", "", *analyse[:16]],
             9002,
             "blurx analyze",
         )
@@ -290,7 +288,7 @@ def main() -> int:
             ]
         )
         terminal_frame(
-            ["$ blurx analyze ./samples --out blurx-output", ""] + analyse_all[:16],
+            ["$ blurx analyze ./samples --out blurx-output", "", *analyse_all[:16]],
             9003,
             "batch mode",
         )
