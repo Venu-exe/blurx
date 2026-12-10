@@ -17,6 +17,7 @@ from .config import AppSettings, find_config_path, load_settings
 from .errors import BlurXError, ConfigurationError
 from .io_utils import SUPPORTED_EXTENSIONS, format_bytes
 from .logging_setup import configure_logging, get_logger
+from .ocr import backend_statuses
 from .ocr.tesseract_engine import installation_report
 from .pipeline import BlurXPipeline
 from .reconstruction import provider_statuses
@@ -113,6 +114,11 @@ def cmd_analyze(args, settings: AppSettings) -> int:
     languages = None
     if args.languages:
         languages = tuple(item.strip() for item in args.languages.split(",") if item.strip())
+    if args.ocr_backends:
+        backends = tuple(
+            item.strip().lower() for item in args.ocr_backends.split(",") if item.strip()
+        )
+        settings = replace(settings, ocr=replace(settings.ocr, backends=backends))
 
     pipeline = BlurXPipeline(settings)
     results = []
@@ -302,13 +308,14 @@ def cmd_doctor(args, settings: AppSettings) -> int:
         "data_dir": str(data_dir),
         "data_dir_writable": writable,
         "tesseract": report,
+        "ocr_backends": backend_statuses(settings.ocr),
         "configured_languages": list(settings.ocr.languages),
         "providers": provider_statuses(settings.ai),
         "opencv": _module_version("cv2"),
         "numpy": _module_version("numpy"),
         "pillow": _module_version("PIL"),
     }
-    healthy = bool(report["available"]) and writable
+    healthy = writable and all(item["available"] for item in payload["ocr_backends"])
     if args.json:
         print(json.dumps(payload, indent=2))
         return 0 if healthy else 1
@@ -338,6 +345,11 @@ def cmd_doctor(args, settings: AppSettings) -> int:
     for provider in payload["providers"]:
         mark = "ok" if provider["available"] else "unavailable"
         print(f"  {provider['name']:<10} {mark:<12} {provider['detail']}")
+    print("OCR backends")
+    for backend in payload["ocr_backends"]:
+        mark = "ok" if backend["available"] else "unavailable"
+        version = f" {backend['version']}" if backend.get("version") else ""
+        print(f"  {backend['name']:<10} {mark:<12}{version} {backend['detail']}")
     print()
     print("Status: " + ("ready" if healthy else "needs attention"))
     return 0 if healthy else 1
@@ -375,6 +387,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Contextual suggestion provider (default: config, usually none)",
     )
     analyze.add_argument("--languages", help="Tesseract languages, e.g. eng,deu")
+    analyze.add_argument(
+        "--ocr-backends",
+        help=(
+            "Comma-separated OCR backends in preference order (default: tesseract). "
+            "PaddleOCR requires the optional extra: pip install 'blurx[paddle]'."
+        ),
+    )
     analyze.add_argument("-r", "--recursive", action="store_true", help="Recurse into directories")
     analyze.add_argument(
         "--no-artifacts", action="store_true", help="Do not write text/code/report files"

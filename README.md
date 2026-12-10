@@ -180,6 +180,33 @@ Or, with an existing environment:
 
 `python -m blurx ...` works as an alternative to the console script.
 
+### Optional OCR backends
+
+Tesseract is the default and the only backend in the core install. PaddleOCR is
+an optional extra; nothing heavy is installed unless you ask for it:
+
+```bash
+.venv/bin/pip install -e ".[paddle]"
+
+# Use PaddleOCR alone, or both and let fusion compare them
+.venv/bin/blurx analyze screenshot.png --ocr-backends paddle
+.venv/bin/blurx analyze screenshot.png --ocr-backends tesseract,paddle
+```
+
+The same choice can live in `blurx.toml`:
+
+```toml
+[ocr]
+backends = ["tesseract", "paddle"]
+paddle_lang = "en"
+```
+
+Fused lines keep per-backend provenance: the result records which engine
+produced each pass, which engine won fusion for each line, and an `engines`
+summary. PaddleOCR may download model weights on first use, so it is not fully
+offline until those weights are cached. Tesseract remains the default for a
+plain `pip install blurx`.
+
 Each analysis writes, in the output directory:
 
 | File | Contents |

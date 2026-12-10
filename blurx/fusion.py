@@ -30,6 +30,7 @@ class FusedLine:
     words: list[OcrWord]
     support: int = 1
     variant: str = "original"
+    engine: str = "tesseract"
     source: str = "ocr"
 
     @property
@@ -87,12 +88,18 @@ def _best_match(line: OcrLine, candidates: list[OcrLine], minimum_overlap: float
     return best, best_key[0]
 
 
-def _adopt(base: OcrLine, settings: FusionSettings, others: list[OcrPass]) -> FusedLine:
+def _adopt(
+    base: OcrLine,
+    settings: FusionSettings,
+    others: list[OcrPass],
+    baseline_engine: str,
+) -> FusedLine:
     chosen_text = base.text
     chosen_words = list(base.words)
     chosen_bbox = base.bbox
     chosen_conf = base.confidence
     chosen_variant = base.variant or "original"
+    chosen_engine = baseline_engine
 
     for other in others:
         candidate, similarity = _best_match(base, other.lines)
@@ -104,6 +111,7 @@ def _adopt(base: OcrLine, settings: FusionSettings, others: list[OcrPass]) -> Fu
             chosen_bbox = candidate.bbox
             chosen_conf = candidate.confidence
             chosen_variant = other.variant
+            chosen_engine = other.engine
 
     support = 1  # The baseline pass itself always supports its own line.
     for other in others:
@@ -122,6 +130,7 @@ def _adopt(base: OcrLine, settings: FusionSettings, others: list[OcrPass]) -> Fu
         words=chosen_words,
         support=min(support, len(others) + 1),
         variant=chosen_variant,
+        engine=chosen_engine,
     )
 
 
@@ -138,7 +147,7 @@ def fuse_passes(passes: list[OcrPass], settings: FusionSettings) -> FusedPage:
     for line in baseline.lines:
         if not line.text.strip():
             continue
-        fused_lines.append(_adopt(line, settings, others))
+        fused_lines.append(_adopt(line, settings, others, baseline.engine))
 
     total_chars = 0
     weighted = 0.0

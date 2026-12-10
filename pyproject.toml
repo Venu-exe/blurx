@@ -37,6 +37,7 @@ dependencies = [
 dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 serve = ["gunicorn>=22.0"]
 media = ["selenium>=4.20"]
+paddle = ["paddleocr>=2.7", "paddlepaddle>=2.6"]
 
 [project.scripts]
 blurx = "blurx.cli:main"

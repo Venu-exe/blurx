@@ -88,10 +88,23 @@ class OCRSettings:
     low_confidence: float = 60.0
     keep_empty_passes: bool = False
     tesseract_cmd: str = ""
+    # Tesseract is the default and the only backend installed by the core
+    # package. "paddle" requires the optional extra: pip install "blurx[paddle]".
+    backends: tuple[str, ...] = ("tesseract",)
+    paddle_lang: str = "en"
+    paddle_use_gpu: bool = False
 
     def __post_init__(self) -> None:
         if not self.languages:
             raise ConfigurationError("ocr.languages must contain at least one language")
+        if not self.backends:
+            raise ConfigurationError("ocr.backends must contain at least one backend")
+        unknown = sorted(set(self.backends) - {"tesseract", "paddle"})
+        if unknown:
+            raise ConfigurationError(
+                "ocr.backends must be one of: tesseract, paddle; "
+                f"got {', '.join(unknown)}"
+            )
         for psm in self.psm_modes:
             if not 0 <= psm <= 13:
                 raise ConfigurationError(f"ocr.psm_modes contains invalid value {psm} (0-13)")
@@ -101,6 +114,8 @@ class OCRSettings:
             raise ConfigurationError("ocr.timeout_seconds must be between 1 and 600")
         if not 0.0 <= self.low_confidence <= 100.0:
             raise ConfigurationError("ocr.low_confidence must be between 0 and 100")
+        if not self.paddle_lang.strip():
+            raise ConfigurationError("ocr.paddle_lang must not be empty")
 
 
 @dataclass(frozen=True)
@@ -300,6 +315,7 @@ class AppSettings:
             "default_ai_provider": self.ai.provider,
             "low_confidence": self.ocr.low_confidence,
             "languages": list(self.ocr.languages),
+            "ocr_backends": list(self.ocr.backends),
             "billing_enabled": bool(self.billing.enabled and self.billing.stripe_secret_key),
             "payments": {
                 "upi_id": self.billing.upi_id,

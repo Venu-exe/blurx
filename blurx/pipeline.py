@@ -4,7 +4,7 @@ Stages are deliberately separated and individually timed:
 
 1. image validation and normalisation (Pillow / OpenCV)
 2. enhancement variants (OpenCV, deterministic)
-3. multi-pass OCR (Tesseract)
+3. multi-pass OCR (Tesseract by default, optional PaddleOCR)
 4. pass fusion (line-level, confidence-aware)
 5. code/layout analysis (geometry + transparent normalisation)
 6. optional contextual suggestions (never merged)
@@ -25,13 +25,13 @@ from typing import Any
 
 from . import __version__
 from .code_analysis import build_code_view
-from .config import DISCLAIMER, AISettings, AppSettings, OCRSettings
+from .config import DISCLAIMER, AppSettings, OCRSettings
 from .errors import BlurXError, OcrError, OcrUnavailableError, ProviderError
 from .fusion import fuse_passes
 from .io_utils import LoadedImage, encode_png, load_image_bytes, load_image_path
 from .logging_setup import get_logger, job_id_var
-from .ocr.base import OcrPass
-from .ocr.tesseract_engine import TesseractEngine, tesseract_version
+from .ocr import create_engine
+from .ocr.base import OcrEngine, OcrPass
 from .preprocessing import build_preview, build_variants
 from .reconstruction import get_provider
 from .reconstruction.base import ReconstructionOutcome
@@ -49,7 +49,7 @@ LIMITATIONS = [
     "Code indentation is estimated from glyph geometry; it can be off by a few spaces, "
     "especially on low-resolution images.",
     "Unicode punctuation normalisation is logged and the raw OCR text is always retained.",
-    "Tesseract confidence is relative, not a calibrated probability that a line is correct.",
+    "OCR confidence is relative, not a calibrated probability that a line is correct.",
     "OCR of blurred or pixelated text is inherently lossy; verify all output before relying on it.",
     "Deskew corrects small in-plane rotations only; strong perspective, page curvature or "
     "3-D warping is not unwarped and may reduce accuracy.",
@@ -58,7 +58,7 @@ LIMITATIONS = [
 _PROVENANCE = {
     "original_image": "Uploaded pixels, EXIF-normalised.",
     "enhanced_image": "Deterministic OpenCV transforms for readability; no content created.",
-    "extracted_text": "Tesseract OCR, fused across preprocessing variants.",
+    "extracted_text": "OCR backends (Tesseract by default), fused across preprocessing variants.",
     "code_view": "OCR text plus geometric indentation and logged punctuation normalisation.",
     "ai_suggestions": "Contextual guesses from a local provider; not recovered from pixels; never auto-applied.",
 }
@@ -115,16 +115,36 @@ class PipelineResult:
 
 
 class BlurXPipeline:
-    def __init__(self, settings: AppSettings | None = None):
+    def __init__(
+        self,
+        settings: AppSettings | None = None,
+        engines: dict[str, OcrEngine] | None = None,
+    ):
         self.settings = settings or AppSettings()
-        self._engine: TesseractEngine | None = None
+        # ``engines`` lets tests (and embedders) inject fake or pre-built
+        # backends without installing PaddleOCR or starting Tesseract.
+        self._injected = dict(engines or {})
+        self._built: list[OcrEngine] | None = None
+        self._built_languages: tuple[str, ...] | None = None
 
-    def engine(self, languages: tuple[str, ...] | None = None) -> TesseractEngine:
-        if languages is None:
-            if self._engine is None:
-                self._engine = TesseractEngine(self.settings.ocr)
-            return self._engine
-        return TesseractEngine(replace(self.settings.ocr, languages=tuple(languages)))
+    def engines(self, languages: tuple[str, ...] | None = None) -> list[OcrEngine]:
+        """Return the configured backends in configuration order."""
+        resolved = tuple(languages) if languages else self.settings.ocr.languages
+        if self._injected:
+            missing = [name for name in self.settings.ocr.backends if name not in self._injected]
+            if missing:
+                raise OcrUnavailableError(
+                    f"No injected engine for configured backend(s): {', '.join(missing)}.",
+                    hint="Pass one engine per name in ocr.backends.",
+                )
+            return [self._injected[name] for name in self.settings.ocr.backends]
+        if self._built is None or self._built_languages != resolved:
+            ocr_settings = replace(self.settings.ocr, languages=resolved)
+            self._built = [
+                create_engine(name, ocr_settings) for name in self.settings.ocr.backends
+            ]
+            self._built_languages = resolved
+        return list(self._built)
 
     def analyze_file(
         self,
@@ -196,8 +216,8 @@ class BlurXPipeline:
             step = time.perf_counter()
             ocr_languages = tuple(languages) if languages else self.settings.ocr.languages
             ocr_settings = replace(self.settings.ocr, languages=ocr_languages)
-            engine = self.engine(ocr_languages)
-            passes = self._run_ocr(engine, variants, resolved_mode)
+            engines = self.engines(ocr_languages)
+            passes = self._run_ocr(engines, variants, resolved_mode)
             timings["ocr"] = (time.perf_counter() - step) * 1000
 
             step = time.perf_counter()
@@ -275,8 +295,8 @@ class BlurXPipeline:
                     "passes_used": fused.passes_used,
                     "baseline_variant": fused.baseline_variant,
                     "baseline_psm": fused.baseline_psm,
-                    "engine": "tesseract",
-                    "engine_version": tesseract_version(),
+                    "engine": ", ".join(engine.name for engine in engines),
+                    "engines": self._engine_summary(engines, passes),
                     "languages": list(ocr_languages),
                     "source": "ocr",
                 },
@@ -286,6 +306,7 @@ class BlurXPipeline:
                         "confidence": line.confidence,
                         "support": line.support,
                         "variant": line.variant,
+                        "engine": line.engine,
                         "bbox": line.bbox.to_pixels(width, height),
                         "source": "ocr",
                     }
@@ -312,60 +333,77 @@ class BlurXPipeline:
         finally:
             job_id_var.reset(token)
 
-    def _run_ocr(self, engine: TesseractEngine, variants, mode: str) -> list[OcrPass]:
-        psm_modes = list(self.settings.ocr.psm_modes)
-        if mode == "code":
-            preferred = [psm for psm in psm_modes if psm in {4, 6, 7, 13}]
-            psm_modes = preferred or [6]
-        if not psm_modes:
-            psm_modes = [6]
-
+    def _run_ocr(self, engines: list[OcrEngine], variants, mode: str) -> list[OcrPass]:
         passes: list[OcrPass] = []
         budget = 18
+        per_engine_budget = max(6, budget // max(1, len(engines)))
         errors: list[str] = []
-        for variant in variants:
-            for psm in psm_modes:
-                if len(passes) >= budget:
-                    break
-                try:
-                    passes.append(engine.run(variant.image, variant.name, psm))
-                except OcrUnavailableError:
-                    raise
-                except BlurXError as exc:
-                    message = f"{exc.code}: {exc.message}"
-                    errors.append(message)
-                    logger.warning("OCR pass failed (%s, psm %d): %s", variant.name, psm, exc.message)
-                    passes.append(
-                        OcrPass(
-                            variant=variant.name,
-                            psm=psm,
-                            lines=[],
-                            image_width=variant.width,
-                            image_height=variant.height,
-                            error=message,
+        for engine in engines:
+            psm_modes = list(self.settings.ocr.psm_modes)
+            if not engine.supports_psm:
+                psm_modes = [0]
+            elif mode == "code":
+                preferred = [psm for psm in psm_modes if psm in {4, 6, 7, 13}]
+                psm_modes = preferred or [6]
+            if not psm_modes:
+                psm_modes = [6]
+
+            engine_passes = 0
+            for variant in variants:
+                for psm in psm_modes:
+                    if engine_passes >= per_engine_budget:
+                        break
+                    try:
+                        passes.append(engine.run(variant.image, variant.name, psm))
+                        engine_passes += 1
+                    except OcrUnavailableError:
+                        raise
+                    except BlurXError as exc:
+                        message = f"{engine.name}: {exc.code}: {exc.message}"
+                        errors.append(message)
+                        logger.warning(
+                            "OCR pass failed (%s, %s, psm %d): %s",
+                            engine.name,
+                            variant.name,
+                            psm,
+                            exc.message,
                         )
-                    )
-            if len(passes) >= budget:
-                break
+                        passes.append(
+                            OcrPass(
+                                variant=variant.name,
+                                psm=psm,
+                                lines=[],
+                                image_width=variant.width,
+                                image_height=variant.height,
+                                error=message,
+                                engine=engine.name,
+                            )
+                        )
+                        engine_passes += 1
+                if engine_passes >= per_engine_budget:
+                    break
 
         successful = [item for item in passes if item.error is None]
         if not successful:
             raise OcrError(
                 "Every OCR pass failed.",
-                hint="Check the Tesseract installation and image dimensions.",
+                hint="Check the OCR backend installation and image dimensions.",
                 details={"errors": errors[:4]},
             )
         if not any(item.has_textual_content for item in successful):
             # Dense block segmentation can miss very sparse text; try once more.
-            for variant in variants[:2]:
-                if len(passes) >= budget + 2:
-                    break
-                try:
-                    passes.append(engine.run(variant.image, variant.name, 11))
-                except OcrUnavailableError:
-                    raise
-                except BlurXError as exc:
-                    errors.append(f"{exc.code}: {exc.message}")
+            for engine in engines:
+                if not engine.supports_psm:
+                    continue
+                for variant in variants[:2]:
+                    if len(passes) >= budget + 2 * len(engines):
+                        break
+                    try:
+                        passes.append(engine.run(variant.image, variant.name, 11))
+                    except OcrUnavailableError:
+                        raise
+                    except BlurXError as exc:
+                        errors.append(f"{engine.name}: {exc.code}: {exc.message}")
         return passes
 
     def _reconstruct(
@@ -521,10 +559,29 @@ class BlurXPipeline:
         return warnings
 
     @staticmethod
+    def _engine_summary(engines: list[OcrEngine], passes: list[OcrPass]) -> list[dict[str, Any]]:
+        summary: list[dict[str, Any]] = []
+        for engine in engines:
+            engine_passes = [item for item in passes if item.engine == engine.name]
+            ok_passes = [item for item in engine_passes if item.error is None]
+            summary.append(
+                {
+                    "name": engine.name,
+                    "version": engine.version,
+                    "supports_psm": engine.supports_psm,
+                    "passes": len(engine_passes),
+                    "failed_passes": len(engine_passes) - len(ok_passes),
+                    "words": sum(item.word_count for item in ok_passes),
+                }
+            )
+        return summary
+
+    @staticmethod
     def _pass_summary(item: OcrPass) -> dict[str, Any]:
         return {
             "variant": item.variant,
             "psm": item.psm,
+            "engine": item.engine,
             "score": round(item.score, 2),
             "mean_confidence": round(item.mean_confidence, 2),
             "word_count": item.word_count,
@@ -555,6 +612,7 @@ class BlurXPipeline:
                 "oem": settings.ocr.oem,
                 "timeout_seconds": settings.ocr.timeout_seconds,
                 "low_confidence": settings.ocr.low_confidence,
+                "backends": list(settings.ocr.backends),
             },
             "fusion": {
                 "min_similarity": settings.fusion.min_similarity,

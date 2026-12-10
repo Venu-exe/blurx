@@ -19,7 +19,7 @@ from pytesseract import Output
 from ..config import OCRSettings
 from ..errors import OcrError, OcrTimeoutError, OcrUnavailableError
 from ..logging_setup import get_logger
-from .base import BBox, OcrLine, OcrPass, OcrWord
+from .base import BBox, OcrEngine, OcrLine, OcrPass, OcrWord
 
 logger = get_logger("ocr.tesseract")
 
@@ -193,8 +193,9 @@ def _parse_records(
     return lines
 
 
-class TesseractEngine:
+class TesseractEngine(OcrEngine):
     name = "tesseract"
+    supports_psm = True
 
     def __init__(self, settings: OCRSettings):
         self.settings = settings
@@ -263,4 +264,5 @@ class TesseractEngine:
             image_width=width,
             image_height=height,
             duration_ms=round(duration_ms, 1),
+            engine=self.name,
         )
