@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import stat
 import time
 
 import pytest
@@ -34,6 +36,18 @@ def _settings(tmp_path, **billing_overrides) -> AppSettings:
         log_level="ERROR",
         billing=BillingSettings(**billing_overrides),
     )
+
+
+def _sign_encoded(settings: AppSettings, encoded: str) -> str:
+    secret = resolve_license_secret(settings)
+    digest = hmac.new(secret.encode(), encoded.encode("ascii"), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def _signed_token(settings: AppSettings, payload) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return f"BLRX1.{encoded}.{_sign_encoded(settings, encoded)}"
 
 
 def test_minted_license_verifies(tmp_path):
@@ -70,21 +84,86 @@ def test_expired_license_is_rejected(tmp_path):
     key = mint_license(settings, email="buyer@example.com", days=1)
     assert verify_license(settings, key) is not None
 
-    # Move the expiry into the past by re-signing with the same secret.
-    import base64
-
-    payload = json.loads(
-        base64.urlsafe_b64decode(key.split(".")[1] + "==").decode("utf-8")
+    now = int(time.time())
+    expired = _signed_token(
+        settings,
+        {
+            "email": "buyer@example.com",
+            "plan": "pro",
+            "issued": now - 2000,
+            "expires": now - 600,
+        },
     )
-    payload["expires"] = int(time.time()) - 10
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    secret = resolve_license_secret(settings)
-    digest = hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).digest()
-    signature = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
-    expired = f"BLRX1.{encoded}.{signature}"
 
     assert verify_license(settings, expired) is None
+
+
+def test_expired_license_gets_a_small_clock_skew(tmp_path):
+    settings = _settings(tmp_path)
+    now = int(time.time())
+    payload = {
+        "email": "buyer@example.com",
+        "plan": "pro",
+        "issued": now - 2000,
+        "expires": now - 60,
+    }
+    assert verify_license(settings, _signed_token(settings, payload)) is not None
+
+
+def test_future_issued_license_is_rejected_beyond_skew(tmp_path):
+    settings = _settings(tmp_path)
+    now = int(time.time())
+    payload = {
+        "email": "buyer@example.com",
+        "plan": "pro",
+        "issued": now + 3600,
+        "expires": now + 4000,
+    }
+    assert verify_license(settings, _signed_token(settings, payload)) is None
+
+    within = dict(payload, issued=now + 60)
+    assert verify_license(settings, _signed_token(settings, within)) is not None
+
+
+def test_malformed_license_payloads_are_rejected(tmp_path):
+    settings = _settings(tmp_path)
+    now = int(time.time())
+    encoded_json = base64.urlsafe_b64encode(b"not json").decode("ascii").rstrip("=")
+    encoded_list = base64.urlsafe_b64encode(b"[]").decode("ascii").rstrip("=")
+
+    malformed = [
+        "BLRX1.%%%." + _sign_encoded(settings, "%%%"),
+        f"BLRX1.{encoded_json}." + _sign_encoded(settings, encoded_json),
+        f"BLRX1.{encoded_list}." + _sign_encoded(settings, encoded_list),
+        _signed_token(settings, {"email": "x@y.z", "issued": now}),
+        _signed_token(
+            settings,
+            {"email": "x@y.z", "issued": now, "expires": str(now + 60)},
+        ),
+        _signed_token(
+            settings,
+            {"email": "x@y.z", "issued": now, "expires": now - 100},
+        ),
+        f"BLRX1.{encoded_json}." + _sign_encoded(settings, encoded_json) + ".extra",
+        "BLRX1." + "a" * 5000 + ".sig",
+    ]
+    for key in malformed:
+        assert verify_license(settings, key) is None
+
+
+def test_non_ascii_signature_is_rejected_without_raising(tmp_path):
+    settings = _settings(tmp_path)
+    key = mint_license(settings, email="buyer@example.com", days=10)
+    prefix, payload, _ = key.split(".")
+    assert verify_license(settings, f"{prefix}.{payload}.clé") is None
+
+
+def test_bad_expiry_types_do_not_raise(tmp_path):
+    settings = _settings(tmp_path)
+    now = int(time.time())
+    for expires in ([], {}, float("inf"), True, None):
+        payload = {"email": "x@y.z", "issued": now, "expires": expires}
+        assert verify_license(settings, _signed_token(settings, payload)) is None
 
 
 def test_license_secret_is_stable_across_calls(tmp_path):
@@ -93,6 +172,13 @@ def test_license_secret_is_stable_across_calls(tmp_path):
     second = resolve_license_secret(settings)
     assert first == second
     assert (tmp_path / "data" / "license.secret").is_file()
+
+
+def test_license_secret_file_is_private(tmp_path):
+    settings = _settings(tmp_path)
+    resolve_license_secret(settings)
+    mode = stat.S_IMODE((tmp_path / "data" / "license.secret").stat().st_mode)
+    assert mode == 0o600
 
 
 def test_explicit_license_secret_wins(tmp_path):
@@ -152,11 +238,12 @@ def test_parse_webhook_event_and_completed_session():
 def test_issued_license_can_be_claimed_by_email(tmp_path):
     settings = _settings(tmp_path)
     key = mint_license(settings, email="Buyer@Example.com", days=30)
-    store_license(settings, key, "Buyer@Example.com")
+    stored = store_license(settings, key, "Buyer@Example.com")
 
     assert claim_license(settings, "buyer@example.com") == key
     assert claim_license(settings, "someone-else@example.com") is None
     assert claim_license(settings, "") is None
+    assert stat.S_IMODE(stored.stat().st_mode) == 0o600
 
 
 def test_upi_intent_encodes_payee_and_amount(tmp_path):

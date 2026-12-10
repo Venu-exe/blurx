@@ -20,6 +20,40 @@ Two products, both implemented in this repository:
 The Pro license is a signed token (`blurx/billing.py`). It raises limits in the
 web app. No database, no per-user accounts, no domain needed.
 
+## The MIT licence and what Pro actually gates
+
+BlurX itself is **MIT licensed** (see [`LICENSE`](../LICENSE)). That means
+anyone may use, modify, self-host and even sell it, provided they keep the
+copyright and permission notice. The paid product is not a different binary and
+not a DRM scheme: it is a convenience licence for **your hosted instance**.
+
+A valid Pro token only changes these per-request limits in the web app:
+
+| Limit | Free tier | Pro |
+| --- | --- | --- |
+| Upload size per file | `web.max_upload_mb` (default 25 MB) | `web.pro_max_upload_mb` (default 60 MB) |
+| Files per analysis | `web.max_files` (default 12) | `web.pro_max_files` (default 40) |
+| Analysis rate limit | `web.rate_limit_per_minute` (default 20/min) | 5× that (default 100/min) |
+
+Everything else is identical. The CLI (`blurx analyze`, `batch`, `doctor`) is
+**not** gated at all: someone who clones the repository gets the full pipeline.
+Pro is therefore a "pay for the hosted convenience" product, not a lock on the
+OCR engine. Do not market it as feature-locked.
+
+Two practical consequences:
+
+- **You cannot technically stop someone from removing the gate.** The code is
+  MIT and the license check is in Python. That is fine: the customer is paying
+  for a running service, support and higher quotas, not for obfuscated code.
+- **Keep the signing secret private.** `BLURX_BILLING_LICENSE_SECRET` (or the
+  generated `license.secret` in the data directory) is all that stands between
+  a user and a self-minted key. Rotating it invalidates every key already sold,
+  so treat it like a database backup.
+
+License keys are HMAC-SHA256 signed, carry an `issued` and `expires` timestamp,
+and are rejected after expiry with a five-minute clock-skew allowance. They are
+validated locally, so no network call is needed at request time.
+
 ## Path 1 — sell manually first (no Stripe, no setup, works today)
 
 This is the fastest way to get your first rupee/dollar and needs nothing but

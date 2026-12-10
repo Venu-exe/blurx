@@ -18,6 +18,7 @@ data directory, so keys survive restarts.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -33,10 +34,18 @@ from typing import Any
 
 from .config import AppSettings, BillingSettings
 from .errors import ProviderError, RequestValidationError
+from .logging_setup import get_logger
+
+logger = get_logger("billing")
 
 _LICENSE_PREFIX = "BLRX1"
 _STRIPE_API = "https://api.stripe.com/v1"
 _WEBHOOK_TOLERANCE_SECONDS = 300
+# Accept small clock differences between the issuer and the verifier. Expired
+# keys get the same grace; future-issued keys are rejected beyond it.
+_LICENSE_CLOCK_SKEW_SECONDS = 300
+_MAX_LICENSE_LENGTH = 4096
+_MAX_ENCODED_LENGTH = 2048
 
 
 def _b64encode(raw: bytes) -> str:
@@ -44,8 +53,10 @@ def _b64encode(raw: bytes) -> str:
 
 
 def _b64decode(raw: str) -> bytes:
+    # validate=True rejects characters outside the URL-safe alphabet instead of
+    # silently discarding them, so a damaged key cannot decode to valid JSON.
     padding = "=" * (-len(raw) % 4)
-    return base64.urlsafe_b64decode(raw + padding)
+    return base64.b64decode(raw + padding, altchars=b"-_", validate=True)
 
 
 def resolve_license_secret(settings: AppSettings) -> str:
@@ -61,7 +72,9 @@ def resolve_license_secret(settings: AppSettings) -> str:
                 return existing
         secret_file.parent.mkdir(parents=True, exist_ok=True)
         generated = secrets.token_hex(32)
-        secret_file.write_text(generated, encoding="utf-8")
+        fd = os.open(secret_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(generated)
         os.chmod(secret_file, 0o600)
         return generated
     except OSError:
@@ -130,32 +143,69 @@ def _sign(payload: str, secret: str) -> str:
     return _b64encode(digest.digest())
 
 
+def _int_field(value: Any) -> int | None:
+    """Accept only JSON integers (and integral floats); reject bools/strings."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
 def verify_license(settings: AppSettings, key: str | None) -> License | None:
-    """Return a valid license, or ``None`` when the key is missing/invalid."""
+    """Return a valid license, or ``None`` when the key is missing/invalid.
+
+    The token is ``BLRX1.<payload>.<signature>``. The payload is URL-safe
+    base64 JSON and the signature is an HMAC-SHA256 over the encoded payload.
+    Every failure path returns ``None``: callers cannot distinguish a tampered
+    key from an expired one, and malformed input cannot raise.
+    """
     if not key:
         return None
-    parts = key.strip().split(".")
+    key = key.strip()
+    if not key or len(key) > _MAX_LICENSE_LENGTH:
+        return None
+    parts = key.split(".")
     if len(parts) != 3 or parts[0] != _LICENSE_PREFIX:
         return None
     _, encoded, signature = parts
-    expected = _sign(encoded, resolve_license_secret(settings))
-    if not hmac.compare_digest(expected, signature):
+    if not encoded or not signature or len(encoded) > _MAX_ENCODED_LENGTH:
         return None
     try:
-        payload = json.loads(_b64decode(encoded).decode("utf-8"))
-    except (ValueError, json.JSONDecodeError):
+        encoded.encode("ascii")
+    except UnicodeEncodeError:
+        return None
+    expected = _sign(encoded, resolve_license_secret(settings))
+    # Compare bytes: hmac.compare_digest on str rejects non-ASCII input with a
+    # TypeError, which an attacker could use to turn a bad key into a 500.
+    if not hmac.compare_digest(expected.encode("ascii"), signature.encode("utf-8")):
+        return None
+    try:
+        raw = _b64decode(encoded)
+        if len(raw) > _MAX_ENCODED_LENGTH:
+            return None
+        payload = json.loads(raw)
+    except (ValueError, binascii.Error, UnicodeDecodeError, json.JSONDecodeError):
         return None
     if not isinstance(payload, dict):
         return None
-    expires = int(payload.get("expires") or 0)
-    if expires <= int(time.time()):
+    issued = _int_field(payload.get("issued"))
+    expires = _int_field(payload.get("expires"))
+    if issued is None or expires is None or expires <= issued:
         return None
-    plan = str(payload.get("plan") or "pro")
+    now = int(time.time())
+    if issued > now + _LICENSE_CLOCK_SKEW_SECONDS:
+        return None
+    if expires < now - _LICENSE_CLOCK_SKEW_SECONDS:
+        return None
+    plan = str(payload.get("plan") or "pro").strip()[:32] or "pro"
     return License(
-        key=key.strip(),
-        email=str(payload.get("email") or ""),
+        key=key,
+        email=str(payload.get("email") or "")[:320],
         plan=plan,
-        issued_at=int(payload.get("issued") or 0),
+        issued_at=issued,
         expires_at=expires,
         pro=plan == "pro",
     )
@@ -309,13 +359,14 @@ def completed_session(event: dict[str, Any]) -> dict[str, Any]:
 def store_license(settings: AppSettings, license_key: str, email: str) -> Path:
     """Persist an issued license so it can be claimed later by the buyer."""
     licenses_dir = settings.resolve_data_dir() / "licenses"
-    licenses_dir.mkdir(parents=True, exist_ok=True)
+    licenses_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamp = secrets.token_hex(6)
     target = licenses_dir / f"{stamp}.json"
-    target.write_text(
-        json.dumps({"license": license_key, "email": email}, indent=2),
-        encoding="utf-8",
-    )
+    payload = json.dumps({"license": license_key, "email": email}, indent=2)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(payload)
+    os.chmod(target, 0o600)
     return target
 
 
