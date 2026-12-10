@@ -450,6 +450,8 @@ class TokenSpan:
     start: int
     end: int
     confidence: float
+    reasons: tuple[str, ...] = ()
+    suspicious: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -458,6 +460,8 @@ class TokenSpan:
             "start": self.start,
             "end": self.end,
             "confidence": round(self.confidence, 1),
+            "reasons": list(self.reasons),
+            "suspicious": self.suspicious,
         }
 
 
@@ -502,11 +506,21 @@ UNICODE_PUNCTUATION = {
     "\u2019": "'",
     "\u201c": '"',
     "\u201d": '"',
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
     "\u2013": "-",
     "\u2014": "-",
+    "\u2015": "-",
+    "\u2212": "-",
     "\u00a0": " ",
     "\u2026": "...",
     "\u00ad": "",
+    "\u00a6": "|",
+    "\uff5c": "|",
+    "\u02dc": "~",
+    "\u2032": "'",
+    "\u2033": '"',
     "\u00d7": "x",
     "\u00f7": "/",
     "\uff1a": ":",
@@ -644,6 +658,13 @@ def check_bracket_balance(text: str, language: str) -> tuple[dict[str, int], lis
                     stack.pop()
             index += 1
 
+    if in_triple:
+        issues.append(f"unterminated {in_triple} string (possible OCR quote/symbol error)")
+    if in_block_comment:
+        issues.append("unterminated block comment (possible OCR symbol error)")
+    if in_single or in_double or in_backtick:
+        quote = "'" if in_single else '"' if in_double else "`"
+        issues.append(f"unterminated string starting with {quote} (possible OCR symbol error)")
     for lineno, character in stack[-5:]:
         issues.append(f"line {lineno}: unclosed '{character}'")
     if issues:
@@ -675,10 +696,13 @@ def _build_uncertain_tokens(
     rendered_lines: list[str],
     page: FusedPage,
     threshold: float,
+    flags: list[tuple[int, int, int, str, str]] | None = None,
     limit: int = 300,
 ) -> list[TokenSpan]:
-    spans: list[TokenSpan] = []
-    seen: set[tuple[int, int, int]] = set()
+    spans: dict[tuple[int, int, int], TokenSpan] = {}
+    word_confidence: dict[tuple[int, int, int], float] = {}
+    review_symbols = set("{}[]()_|:;\\`~")
+
     for line_index, line_text in enumerate(rendered_lines):
         if line_index >= len(page.lines):
             break
@@ -700,28 +724,286 @@ def _build_uncertain_tokens(
             start = found
             end = start + len(token)
             cursor = end
+            word_confidence[(line_index, start, end)] = word.confidence
             if word.confidence >= threshold:
                 continue
-            if not any(character.isalnum() for character in token):
+            has_alnum = any(character.isalnum() for character in token)
+            has_review_symbol = any(character in review_symbols for character in token)
+            if not has_alnum and not has_review_symbol:
                 continue
-            if len(token) < 2:
+            if len(token) < 2 and not has_review_symbol:
                 continue
-            key = (line_index, start, end)
-            if key in seen:
+            spans[(line_index, start, end)] = TokenSpan(
+                line_index=line_index,
+                token=token,
+                start=start,
+                end=end,
+                confidence=word.confidence,
+            )
+
+    for line_index, start, end, token, reason in flags or []:
+        enclosing = next(
+            (
+                key
+                for key in spans
+                if key[0] == line_index and key[1] <= start and end <= key[2]
+            ),
+            None,
+        )
+        if enclosing is not None:
+            existing = spans[enclosing]
+            existing.reasons = tuple(dict.fromkeys((*existing.reasons, reason)))
+            existing.suspicious = True
+            continue
+        confidence = next(
+            (
+                value
+                for (line, word_start, word_end), value in word_confidence.items()
+                if line == line_index and word_start <= start and end <= word_end
+            ),
+            0.0,
+        )
+        key = (line_index, start, end)
+        spans[key] = TokenSpan(
+            line_index=line_index,
+            token=token,
+            start=start,
+            end=end,
+            confidence=confidence,
+            reasons=(reason,),
+            suspicious=True,
+        )
+
+    ordered = sorted(spans.values(), key=lambda span: (span.line_index, span.start))
+    return ordered[:limit]
+
+
+def _code_mask(line: str, language: str) -> list[bool]:
+    """Mark characters that are code (outside quotes and line comments)."""
+    mask = [True] * len(line)
+    quote = ""
+    escaped = False
+    c_like = language in _C_LIKE
+    hash_comment = language in _HASH_COMMENT
+    index = 0
+    while index < len(line):
+        character = line[index]
+        if quote:
+            mask[index] = False
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = ""
+            index += 1
+            continue
+        if c_like and line.startswith("//", index):
+            for position in range(index, len(line)):
+                mask[position] = False
+            break
+        if language == "sql" and line.startswith("--", index):
+            for position in range(index, len(line)):
+                mask[position] = False
+            break
+        if character == "#" and hash_comment and not (
+            language == "php" and index > 0 and line[index - 1] == "<"
+        ):
+            for position in range(index, len(line)):
+                mask[position] = False
+            break
+        if character in {"'", '"'} or (
+            character == "`" and language in {"javascript", "typescript", "shell", "ruby"}
+        ):
+            mask[index] = False
+            quote = character
+            index += 1
+            continue
+        index += 1
+    return mask
+
+
+_CONFUSION_SUBSTITUTIONS = (
+    ("rn", "m"),
+    ("m", "rn"),
+    ("vv", "w"),
+    ("w", "vv"),
+    ("cl", "d"),
+    ("d", "cl"),
+    ("0", "o"),
+    ("1", "l"),
+    ("1", "i"),
+    ("5", "s"),
+    ("8", "b"),
+    ("|", "l"),
+    ("|", "i"),
+)
+
+
+def _near_miss_keyword(token: str, language: str) -> str | None:
+    spec = LANGUAGE_SPECS.get(language)
+    if spec is None:
+        return None
+    if not 3 <= len(token) <= 24:
+        return None
+    keywords = set(spec.keywords) | set(spec.suggest_keywords)
+    if spec.case_insensitive:
+        keywords = {keyword.upper() for keyword in keywords}
+        candidate = token.upper()
+    else:
+        candidate = token
+    if candidate in keywords:
+        return None
+    for original, replacement in _CONFUSION_SUBSTITUTIONS:
+        variant = candidate.replace(original, replacement)
+        if variant != candidate and variant in keywords:
+            return variant
+    return None
+
+
+_PY_HEADER = re.compile(
+    r"^\s*(async\s+def|def|class|if|elif|else|for|while|try|except|finally|with|match|case)\b"
+)
+_BACKTICK_INVALID = {"python", "java", "c", "cpp", "csharp", "go", "rust"}
+_BACKSLASH_ESCAPE_LANGUAGES = {"shell"}
+
+
+def _symbol_checks(
+    rendered_lines: list[str], language: str
+) -> tuple[list[str], list[tuple[int, int, int, str, str]]]:
+    """Language-aware symbol audit. Returns warnings and flagged spans.
+
+    Flags are review hints only: the code text is never rewritten. Each tuple is
+    ``(line_index, start, end, token, reason)`` in final rendered coordinates.
+    """
+    warnings: list[str] = []
+    flags: list[tuple[int, int, int, str, str]] = []
+
+    for line_index, line in enumerate(rendered_lines):
+        mask = _code_mask(line, language)
+
+        for match in re.finditer(r"[|Il1]{2,}", line):
+            if not all(mask[position] for position in range(match.start(), match.end())):
                 continue
-            seen.add(key)
-            spans.append(
-                TokenSpan(
-                    line_index=line_index,
-                    token=token,
-                    start=start,
-                    end=end,
-                    confidence=word.confidence,
+            characters = set(match.group())
+            if len(characters & set("|Il1")) >= 2:
+                flags.append(
+                    (
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        match.group(),
+                        "ambiguous vertical characters (|, I, l, 1)",
+                    )
+                )
+
+        for match in re.finditer(r"\b\d*[Oo]\d+[A-Za-z0-9]*\b|\b\d+[Oo][A-Za-z0-9]*\b", line):
+            if not all(mask[position] for position in range(match.start(), match.end())):
+                continue
+            flags.append(
+                (
+                    line_index,
+                    match.start(),
+                    match.end(),
+                    match.group(),
+                    "letter 'O' inside a number (likely '0')",
                 )
             )
-            if len(spans) >= limit:
-                return spans
-    return spans
+
+        if language not in {"c", "cpp", "java", "csharp"}:
+            for match in re.finditer(r"\b\d+[lI]\b", line):
+                if not all(mask[position] for position in range(match.start(), match.end())):
+                    continue
+                flags.append(
+                    (
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        match.group(),
+                        "letter after digits (likely a misread digit)",
+                    )
+                )
+
+        if language == "python" and _PY_HEADER.match(line):
+            semicolons = [
+                position
+                for position, character in enumerate(line)
+                if character == ";" and mask[position]
+            ]
+            if semicolons:
+                first = semicolons[0]
+                colon_before = any(
+                    line[position] == ":" and mask[position] for position in range(first)
+                )
+                if not colon_before:
+                    flags.append(
+                        (
+                            line_index,
+                            first,
+                            first + 1,
+                            ";",
+                            "block header has ';' where ':' is expected",
+                        )
+                    )
+
+        if language in _BACKTICK_INVALID:
+            for position, character in enumerate(line):
+                if character == "`" and mask[position]:
+                    flags.append(
+                        (
+                            line_index,
+                            position,
+                            position + 1,
+                            "`",
+                            f"backtick is not valid {language} syntax",
+                        )
+                    )
+
+        if language not in _BACKSLASH_ESCAPE_LANGUAGES:
+            last_code = max(
+                (position for position, is_code in enumerate(mask) if is_code),
+                default=-1,
+            )
+            for position, character in enumerate(line):
+                if character != "\\" or not mask[position]:
+                    continue
+                if position == last_code:
+                    continue
+                flags.append(
+                    (
+                        line_index,
+                        position,
+                        position + 1,
+                        "\\",
+                        "backslash outside a string (likely a misread symbol)",
+                    )
+                )
+
+        for match in re.finditer(r"[A-Za-z_|][A-Za-z0-9_|]*", line):
+            if not all(mask[position] for position in range(match.start(), match.end())):
+                continue
+            keyword = _near_miss_keyword(match.group(), language)
+            if keyword:
+                flags.append(
+                    (
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        match.group(),
+                        f"looks like the keyword '{keyword}'",
+                    )
+                )
+
+    if flags:
+        examples = "; ".join(
+            f"line {line + 1} '{token}' ({reason})"
+            for line, _, _, token, reason in flags[:4]
+        )
+        warnings.append(
+            f"{len(flags)} token(s) look like likely OCR symbol or keyword confusions. "
+            f"They are flagged for review and were not rewritten: {examples}."
+        )
+    return warnings, flags
 
 
 def build_code_view(
@@ -801,6 +1083,7 @@ def build_code_view(
 
     if not page.has_text:
         warnings.append("No text was detected; nothing can be exported.")
+    symbol_flags: list[tuple[int, int, int, str, str]] = []
     if is_code_like:
         _, bracket_issues = check_bracket_balance(text, guess.language)
         if bracket_issues:
@@ -808,13 +1091,17 @@ def build_code_view(
                 "Possible bracket imbalance (OCR errors can cause this): "
                 + "; ".join(bracket_issues[:4])
             )
+        symbol_warnings, symbol_flags = _symbol_checks(text.splitlines(), guess.language)
+        warnings.extend(symbol_warnings)
     elif mode == "code":
         warnings.append(
             "Code mode was requested but the content does not look like source code; "
             "indentation is still reconstructed geometrically."
         )
 
-    uncertain = _build_uncertain_tokens(text.splitlines(), page, uncertainty_threshold)
+    uncertain = _build_uncertain_tokens(
+        text.splitlines(), page, uncertainty_threshold, symbol_flags
+    )
     extension = CODE_EXTENSIONS.get(guess.language, ".txt")
     logger.debug(
         "Code view language=%s conf=%.2f indent=%s lines=%d uncertain=%d",

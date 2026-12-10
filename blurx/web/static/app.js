@@ -449,7 +449,7 @@
 
     const uncertain = code.uncertain_tokens || [];
     if (uncertain.length) {
-      container.appendChild(el("h4", "", "Low-confidence tokens"));
+      container.appendChild(el("h4", "", "Tokens for manual review"));
       const list = el("ul");
       for (const item of uncertain.slice(0, 12)) {
         const row = el("li");
@@ -458,6 +458,12 @@
         );
         row.appendChild(el("span", "token", item.token));
         row.appendChild(el("span", "", ` · ${Math.round(Number(item.confidence))}%`));
+        const reasons = (item.reasons || []).join("; ");
+        if (reasons) {
+          row.appendChild(el("span", "", ` · ${reasons}`));
+        } else if (item.suspicious) {
+          row.appendChild(el("span", "", " · flagged by structural check"));
+        }
         list.appendChild(row);
       }
       if (uncertain.length > 12) {

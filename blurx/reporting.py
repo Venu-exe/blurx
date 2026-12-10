@@ -244,22 +244,26 @@ def render_markdown(result: PipelineResult) -> str:
     if uncertain:
         lines.extend(
             [
-                "### Low-confidence tokens",
+                "### Tokens for manual review",
                 "",
-                "These tokens are below the confidence threshold and are candidates for "
-                "manual review (and optional suggestions).",
+                "Tokens below the confidence threshold, plus tokens that a structural "
+                "symbol check flagged as likely OCR confusions. Flagged text is **not** "
+                "rewritten; verify it against the image.",
                 "",
-                "| Line | Token | Confidence |",
-                "| --- | --- | --- |",
+                "| Line | Token | Confidence | Reason |",
+                "| --- | --- | --- | --- |",
             ]
         )
         for item in uncertain[:40]:
+            reasons = "; ".join(item.get("reasons") or [])
+            if not reasons and item.get("suspicious"):
+                reasons = "flagged by structural check"
             lines.append(
                 f"| {int(item['line_index']) + 1} | `{_cell(item['token'])}` "
-                f"| {float(item['confidence']):.0f}% |"
+                f"| {float(item['confidence']):.0f}% | {_cell(reasons) or '—'} |"
             )
         if len(uncertain) > 40:
-            lines.append(f"| … | {len(uncertain) - 40} more | |")
+            lines.append(f"| … | {len(uncertain) - 40} more | | |")
         lines.append("")
 
     lines.extend(["## AI suggestions (guesses, not recovered text)", ""])

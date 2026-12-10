@@ -133,6 +133,88 @@ def test_low_confidence_tokens_are_exposed(fused_page_factory):
     assert {token.token for token in view.uncertain_tokens} >= {"def", "return", "value"}
 
 
+def test_low_confidence_symbol_tokens_are_exposed(fused_page_factory):
+    page = fused_page_factory([("x = a | b", 0.02)], confidence=35.0)
+    view = build_code_view(
+        page, CodeSettings(), filename="f.py", mode="auto", uncertainty_threshold=60.0
+    )
+    symbols = [token for token in view.uncertain_tokens if token.token == "|"]
+    assert symbols
+    assert symbols[0].confidence < 60.0
+
+
+def test_near_miss_keyword_is_flagged_but_never_rewritten(fused_page_factory):
+    page = fused_page_factory([("def f():", 0.02), ("retum value", 0.06)])
+    view = build_code_view(page, CodeSettings(), filename="f.py", mode="auto")
+
+    assert "retum value" in view.text  # the OCR token is preserved exactly
+    flagged = [token for token in view.uncertain_tokens if token.token == "retum"]
+    assert flagged and flagged[0].suspicious
+    assert any("return" in reason for reason in flagged[0].reasons)
+    assert any("not rewritten" in warning for warning in view.warnings)
+    assert not view.normalizations
+
+
+def test_ambiguous_vertical_characters_are_flagged(fused_page_factory):
+    page = fused_page_factory([("def f():", 0.02), ("x = Il", 0.06)])
+    view = build_code_view(page, CodeSettings(), filename="f.py", mode="auto")
+
+    flagged = [token for token in view.uncertain_tokens if token.token == "Il"]
+    assert flagged and flagged[0].suspicious
+    assert any("vertical" in reason for reason in flagged[0].reasons)
+
+
+def test_python_block_header_semicolon_is_flagged(fused_page_factory):
+    page = fused_page_factory([("if ready;", 0.02)])
+    view = build_code_view(page, CodeSettings(), filename="f.py", mode="auto")
+
+    assert "if ready;" in view.text
+    flagged = [token for token in view.uncertain_tokens if token.token == ";"]
+    assert flagged and any("expected" in reason for reason in flagged[0].reasons)
+
+
+def test_symbol_lookalikes_are_normalised_and_logged(fused_page_factory):
+    page = fused_page_factory([("def f():", 0.02), ("x = a \uff5c b", 0.06)])
+    view = build_code_view(
+        page,
+        CodeSettings(normalize_unicode_punctuation=True),
+        filename="f.py",
+        mode="auto",
+    )
+
+    assert "\uff5c" not in view.text
+    assert "x = a | b" in view.text
+    change = next(
+        item for item in view.normalizations if item.original == "\uff5c"
+    )
+    assert change.replacement == "|"
+    assert any("normalised" in warning.lower() for warning in view.warnings)
+
+
+def test_unterminated_string_is_a_bracket_warning():
+    _, issues = check_bracket_balance('x = "unterminated', "python")
+    assert any("unterminated" in issue for issue in issues)
+
+
+def test_flagged_high_confidence_token_keeps_its_confidence(fused_page_factory):
+    page = fused_page_factory([("def f():", 0.02), ("retum value", 0.06)])
+    view = build_code_view(page, CodeSettings(), filename="f.py", mode="auto")
+
+    token = next(item for item in view.uncertain_tokens if item.token == "retum")
+    assert token.confidence == pytest.approx(90.0)
+    assert token.suspicious is True
+
+
+@pytest.mark.parametrize("line,expected", [("x = `a`", "`"), ("x = a \\ b", "\\")])
+def test_impossible_python_symbols_are_flagged(fused_page_factory, line, expected):
+    page = fused_page_factory([("def f():", 0.02), (line, 0.06)])
+    view = build_code_view(page, CodeSettings(), filename="f.py", mode="auto")
+
+    assert line in view.text
+    flagged = [token for token in view.uncertain_tokens if token.token == expected]
+    assert flagged and flagged[0].suspicious
+
+
 def test_no_text_warns_and_exports_nothing(fused_page_factory):
     view = build_code_view(fused_page_factory([]), CodeSettings(), mode="auto")
     assert view.text == ""
