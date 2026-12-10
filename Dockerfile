@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     BLURX_DATA_DIR=/data \
+    BLURX_WEB_HOST=0.0.0.0 \
     PORT=8000
 
 # Tesseract plus the English traineddata. Extra languages can be added by

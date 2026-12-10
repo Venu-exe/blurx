@@ -45,10 +45,17 @@ from ..billing import (
     verify_license,
     verify_webhook_signature,
 )
-from ..config import AppSettings, DISCLAIMER, SUPPORTED_EXTENSIONS, load_settings
+from ..config import (
+    AppSettings,
+    DISCLAIMER,
+    SUPPORTED_EXTENSIONS,
+    is_local_host,
+    load_settings,
+)
 from ..errors import (
     AccessDeniedError,
     BlurXError,
+    ConfigurationError,
     JobNotFoundError,
     ProviderError,
     RequestValidationError,
@@ -137,6 +144,19 @@ def _rate_limited(ip: str, limit: int) -> bool:
 
 def create_app(settings: AppSettings | None = None) -> Flask:
     settings = settings or load_settings()
+    if (
+        not is_local_host(settings.web.host)
+        and not settings.web.access_key
+        and not settings.web.allow_public_bind
+    ):
+        raise ConfigurationError(
+            "Refusing to bind beyond localhost without an access key.",
+            hint=(
+                "Set BLURX_WEB_ACCESS_KEY (recommended) or "
+                "BLURX_WEB_ALLOW_PUBLIC_BIND=true if you really want an "
+                "unauthenticated instance."
+            ),
+        )
     configure_logging(settings.log_level)
 
     app = Flask(
@@ -188,13 +208,19 @@ def create_app(settings: AppSettings | None = None) -> Flask:
             settings, request.headers.get(_LICENSE_HEADER) or request.args.get("license")
         )
         if settings.web.access_key and not _path_is_public(request.path):
+            if _rate_limited(f"auth:{_client_ip(settings)}", 30):
+                raise AccessDeniedError(
+                    "Too many access-key attempts. Try again in a minute.",
+                )
             supplied = (
                 request.headers.get(_ACCESS_HEADER)
                 or request.args.get("key")
                 or request.form.get("access_key")
                 or ""
             )
-            if not secrets.compare_digest(supplied.strip(), settings.web.access_key):
+            supplied_bytes = supplied.strip().encode("utf-8")
+            expected_bytes = settings.web.access_key.encode("utf-8")
+            if not secrets.compare_digest(supplied_bytes, expected_bytes):
                 raise AccessDeniedError(
                     "This instance requires an access key.",
                     hint="Send the key in the X-BlurX-Access-Key header or the 'key' field.",

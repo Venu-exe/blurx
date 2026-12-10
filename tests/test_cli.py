@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from blurx.cli import build_parser, main
+from blurx.cli import build_parser, cmd_serve, main
+from blurx.config import AppSettings, WebSettings
 
 
 def test_parser_exposes_all_commands():
@@ -19,10 +20,31 @@ def test_parser_exposes_all_commands():
     serve = parser.parse_args(["serve", "--port", "9000"])
     assert serve.command == "serve"
     assert serve.port == 9000
+    assert serve.allow_public is False
 
     doctor = parser.parse_args(["doctor", "--json"])
     assert doctor.command == "doctor"
     assert doctor.json is True
+
+
+def test_serve_refuses_public_bind_without_key(capsys):
+    parser = build_parser()
+    args = parser.parse_args(["serve", "--host", "0.0.0.0"])
+    settings = AppSettings(log_level="ERROR", web=WebSettings(host="127.0.0.1"))
+
+    assert cmd_serve(args, settings) == 2
+    captured = capsys.readouterr()
+    assert "refusing to bind" in captured.err
+    assert "--allow-public" in captured.err
+
+
+def test_serve_refuses_public_debug_bind(capsys):
+    parser = build_parser()
+    args = parser.parse_args(["serve", "--host", "0.0.0.0", "--debug"])
+    settings = AppSettings(log_level="ERROR", web=WebSettings(host="127.0.0.1"))
+
+    assert cmd_serve(args, settings) == 2
+    assert "debug" in capsys.readouterr().err.lower()
 
 
 def test_doctor_json_reports_installation(

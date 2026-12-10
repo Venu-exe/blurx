@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .config import AppSettings, find_config_path, load_settings
+from .config import AppSettings, find_config_path, is_local_host, load_settings
 from .errors import BlurXError, ConfigurationError
 from .io_utils import SUPPORTED_EXTENSIONS, format_bytes
 from .logging_setup import configure_logging, get_logger
@@ -200,7 +200,27 @@ def cmd_serve(args, settings: AppSettings) -> int:
         host=args.host or settings.web.host,
         port=args.port if args.port is not None else settings.web.port,
         debug=args.debug,
+        allow_public_bind=bool(args.allow_public or settings.web.allow_public_bind),
     )
+    if not is_local_host(web_settings.host):
+        if web_settings.debug:
+            print(
+                "error: --debug is only allowed on a localhost bind; the Werkzeug "
+                "debugger must never be exposed to a network.",
+                file=sys.stderr,
+            )
+            return 2
+        if not web_settings.access_key and not web_settings.allow_public_bind:
+            print(
+                f"error: refusing to bind {web_settings.host} without an access key.",
+                file=sys.stderr,
+            )
+            print(
+                "Set BLURX_WEB_ACCESS_KEY (recommended) or pass --allow-public to "
+                "override explicitly.",
+                file=sys.stderr,
+            )
+            return 2
     runtime = replace(settings, web=web_settings)
     app = create_app(runtime)
     url_host = "127.0.0.1" if web_settings.host in {"0.0.0.0", "::"} else web_settings.host
@@ -208,8 +228,14 @@ def cmd_serve(args, settings: AppSettings) -> int:
     print(BANNER)
     print(f"BlurX {__version__} — {url}")
     print(f"Data directory: {runtime.resolve_data_dir()}")
-    if web_settings.host not in {"127.0.0.1", "localhost", "::1"}:
-        print("WARNING: the server is bound beyond localhost; it has no authentication.")
+    if not is_local_host(web_settings.host):
+        if web_settings.access_key:
+            print("WARNING: bound beyond localhost; an access key is required.")
+        else:
+            print(
+                "WARNING: bound beyond localhost without authentication because "
+                "--allow-public/BLURX_WEB_ALLOW_PUBLIC_BIND was set."
+            )
     if args.open:
         import webbrowser
 
@@ -406,6 +432,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default=None, help="Bind host (default 127.0.0.1)")
     serve.add_argument("--port", type=int, default=None, help="Bind port (default 8000)")
     serve.add_argument("--debug", action="store_true", help="Flask debug mode (local only)")
+    serve.add_argument(
+        "--allow-public",
+        action="store_true",
+        help="Allow a non-localhost bind without an access key (not recommended)",
+    )
     serve.add_argument("--open", action="store_true", help="Open a browser window")
 
     doctor = subparsers.add_parser("doctor", help="Check the local installation")

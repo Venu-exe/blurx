@@ -10,6 +10,10 @@ services:
       PORT: "8000"
       BLURX_DATA_DIR: /data
       BLURX_WEB_HOST: 0.0.0.0
+      # The container always binds 0.0.0.0. This local compose file makes that
+      # explicit; for a shared host set BLURX_WEB_ACCESS_KEY in .env and remove
+      # this override so the server refuses to start unauthenticated.
+      BLURX_WEB_ALLOW_PUBLIC_BIND: "true"
       BLURX_WEB_TRUST_PROXY: "true"
       BLURX_LOG_LEVEL: INFO
       # Put secrets in a .env file next to this file (never commit it):

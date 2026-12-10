@@ -90,6 +90,21 @@ def test_pixel_limit_is_enforced():
         load_image_bytes(_png(Image.new("RGB", (300, 300))), "big.png", max_pixels=1000)
 
 
+def test_pixel_limit_is_checked_before_pixels_are_decoded(monkeypatch):
+    data = _png(Image.new("RGB", (300, 300)))
+    decoded = False
+
+    def fail(self):
+        nonlocal decoded
+        decoded = True
+        raise AssertionError("pixel decode must not run past the limit")
+
+    monkeypatch.setattr(Image.Image, "load", fail)
+    with pytest.raises(ImageTooLargeError):
+        load_image_bytes(data, "big.png", max_pixels=1000)
+    assert decoded is False
+
+
 def test_tiny_image_is_rejected():
     with pytest.raises(NoImageContentError):
         load_image_bytes(_png(Image.new("RGB", (1, 1))), "tiny.png")

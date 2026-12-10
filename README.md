@@ -226,11 +226,15 @@ Each analysis writes, in the output directory:
 .venv/bin/blurx serve --port 9000 --open
 ```
 
-The server is designed for local use and has **no authentication**. It binds to
-`127.0.0.1` by default; if you bind it elsewhere, put it behind your own access
-control. Jobs are stored under the data directory and deleted after
+The server is designed for local use. It binds to `127.0.0.1` by default. If you
+bind it beyond localhost, BlurX refuses to start unless you set an access key
+(`BLURX_WEB_ACCESS_KEY`); `--allow-public` overrides that guard explicitly and
+is not recommended. Flask debug mode is refused for non-localhost binds.
+
+Jobs are stored under the data directory and deleted after
 `web.job_ttl_hours` (default 24 hours). Upload size, file count and pixel count
-are bounded by configuration.
+are bounded by configuration. See [`SECURITY.md`](SECURITY.md) and
+[`docs/PRIVACY.md`](docs/PRIVACY.md) for the threat model and retention.
 
 API summary:
 

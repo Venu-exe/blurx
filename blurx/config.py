@@ -195,6 +195,9 @@ class WebSettings:
     # Trust one reverse proxy (Cloudflare tunnel, nginx, Caddy) in front of the
     # app. Required for correct HTTPS URLs and per-IP rate limiting when hosted.
     trust_proxy: bool = False
+    # Binding beyond localhost without an access key is refused unless this is
+    # explicitly set. The CLI flag --allow-public sets it for a single run.
+    allow_public_bind: bool = False
     # Absolute transport cap for a single upload request.
     max_request_mb: int = 256
     # Limits that apply when a valid Pro license is supplied.
@@ -222,6 +225,16 @@ class WebSettings:
             raise ConfigurationError("web.max_request_mb must be between 1 and 2048")
         if not isinstance(self.trust_proxy, bool):
             raise ConfigurationError("web.trust_proxy must be true or false")
+        if not isinstance(self.allow_public_bind, bool):
+            raise ConfigurationError("web.allow_public_bind must be true or false")
+
+
+LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1", ""}
+
+
+def is_local_host(host: str) -> bool:
+    """True for loopback names; everything else needs a key or an override."""
+    return (host or "").strip().lower() in LOCAL_HOSTNAMES
 
 
 @dataclass(frozen=True)

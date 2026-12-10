@@ -160,14 +160,33 @@ def load_image_bytes(
         )
 
     warnings_list: list[str] = []
+    probe: Image.Image | None = None
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             probe = Image.open(io.BytesIO(data))
+            # Check the header dimensions before decoding any pixels. Pillow's
+            # own bomb guard is global and coarse; this enforces the per-instance
+            # limit so a small compressed file cannot allocate a huge canvas.
+            width, height = probe.size
+            if width * height > max_pixels:
+                raise ImageTooLargeError(
+                    f"Image is {width}x{height} ({width * height:,} pixels), above the "
+                    f"{max_pixels:,} pixel limit.",
+                    hint="Downscale the image before uploading.",
+                )
             probe.load()
+    except ImageTooLargeError:
+        if probe is not None:
+            probe.close()
+        raise
     except Image.DecompressionBombError as exc:
+        if probe is not None:
+            probe.close()
         raise ImageTooLargeError("Image dimensions exceed the decoder safety limit.") from exc
     except Image.DecompressionBombWarning as exc:
+        if probe is not None:
+            probe.close()
         raise ImageTooLargeError("Image dimensions exceed the decoder safety limit.") from exc
     except UnidentifiedImageError as exc:
         raise InvalidImageError(
@@ -179,6 +198,7 @@ def load_image_bytes(
 
     fmt = (probe.format or "").upper()
     if fmt not in SUPPORTED_PIL_FORMATS:
+        probe.close()
         raise UnsupportedFormatError(
             f"Unsupported image format: {fmt or 'unknown'}.",
             hint="Supported formats: PNG, JPEG, WebP, BMP, TIFF and GIF.",
@@ -186,13 +206,8 @@ def load_image_bytes(
 
     width, height = probe.size
     if width < 2 or height < 2:
+        probe.close()
         raise NoImageContentError("The image has no usable content (dimensions too small).")
-    if width * height > max_pixels:
-        raise ImageTooLargeError(
-            f"Image is {width}x{height} ({width * height:,} pixels), above the "
-            f"{max_pixels:,} pixel limit.",
-            hint="Downscale the image before uploading.",
-        )
 
     suffix = Path(filename or "").suffix.lower()
     expected = _EXTENSION_FORMATS.get(suffix)

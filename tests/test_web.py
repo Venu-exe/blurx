@@ -14,7 +14,8 @@ from blurx.config import (
     PreprocessSettings,
     WebSettings,
 )
-from blurx.web.app import create_app
+from blurx.errors import ConfigurationError, JobNotFoundError
+from blurx.web.app import _job_directory, create_app
 
 
 def _settings(tmp_path, **web_overrides) -> AppSettings:
@@ -177,6 +178,86 @@ def test_access_key_is_required_when_configured(tmp_path):
     allowed = client.get("/api/session", headers={"X-BlurX-Access-Key": "secret-key"})
     assert allowed.status_code == 200
     assert allowed.get_json()["requires_access_key"] is True
+
+
+def test_access_key_comparison_handles_non_ascii_keys(tmp_path):
+    settings = _settings(tmp_path)
+    settings = AppSettings(
+        data_dir=settings.data_dir,
+        log_level="ERROR",
+        preprocessing=settings.preprocessing,
+        ocr=settings.ocr,
+        web=WebSettings(
+            max_upload_mb=5,
+            max_files=3,
+            max_pixels=20_000_000,
+            access_key="clé-secrète",
+        ),
+    )
+    client = create_app(settings).test_client()
+
+    denied = client.get("/api/session", headers={"X-BlurX-Access-Key": "mauvaise-clé"})
+    assert denied.status_code == 401
+    assert denied.get_json()["error"]["code"] == "access_required"
+
+    allowed = client.get("/api/session", headers={"X-BlurX-Access-Key": "clé-secrète"})
+    assert allowed.status_code == 200
+
+
+def test_public_bind_requires_a_key_or_explicit_override(tmp_path):
+    base = _settings(tmp_path)
+    public = AppSettings(
+        data_dir=base.data_dir,
+        log_level="ERROR",
+        preprocessing=base.preprocessing,
+        ocr=base.ocr,
+        web=WebSettings(
+            host="0.0.0.0",
+            max_upload_mb=5,
+            max_files=3,
+            max_pixels=20_000_000,
+        ),
+    )
+    with pytest.raises(ConfigurationError) as caught:
+        create_app(public)
+    assert "access key" in caught.value.message
+
+    with_key = AppSettings(
+        data_dir=public.data_dir,
+        log_level="ERROR",
+        preprocessing=public.preprocessing,
+        ocr=public.ocr,
+        web=WebSettings(
+            host="0.0.0.0",
+            access_key="key",
+            max_upload_mb=5,
+            max_files=3,
+            max_pixels=20_000_000,
+        ),
+    )
+    assert create_app(with_key) is not None
+
+    overridden = AppSettings(
+        data_dir=public.data_dir,
+        log_level="ERROR",
+        preprocessing=public.preprocessing,
+        ocr=public.ocr,
+        web=WebSettings(
+            host="0.0.0.0",
+            allow_public_bind=True,
+            max_upload_mb=5,
+            max_files=3,
+            max_pixels=20_000_000,
+        ),
+    )
+    assert create_app(overridden) is not None
+
+
+def test_job_paths_reject_traversal(tmp_path):
+    with pytest.raises(JobNotFoundError):
+        _job_directory(tmp_path, "../etc")
+    with pytest.raises(JobNotFoundError):
+        _job_directory(tmp_path, "a" * 31 + "/")
 
 
 def test_upi_intent_stays_public_behind_an_access_key(tmp_path):
